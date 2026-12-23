@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
+<title>피크테이블 주방·홀 도면</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="titles">
+    <h1>피크테이블 주방·홀 도면</h1>
+    <p class="sub">순삭곱창 통합 매장 실측 · 2D/3D 배치 · 신품/중고 견적</p>
+  </div>
+  <div class="status" id="statusBadge" role="status" aria-live="polite">
+    <span class="dot" aria-hidden="true"></span><span id="statusText">계산 중…</span>
+  </div>
+</header>
+
+<main>
+  <!-- ============ 요약 바 ============ -->
+  <section class="summaryBar" id="summaryBar" aria-label="요약">
+    <div class="sumMain">
+      <span class="sk">총 좌석</span>
+      <span class="sv"><b id="sumSeats">0</b><span class="su">석</span></span>
+      <span class="ss" id="sumSeatsSub">테이블 0개</span>
+    </div>
+    <div class="sumCell"><span class="sk">주방</span><b id="sumKitchen">0</b><span class="su">개</span></div>
+    <div class="sumCell"><span class="sk">홀</span><b id="sumHall">0</b><span class="su">개</span></div>
+    <div class="sumCell"><span class="sk">기둥·죽는곳</span><b id="sumObs">0</b><span class="su">개</span></div>
+  </section>
+
+  <!-- ============ CENTER: 도면 / 3D ============ -->
+  <section class="col center" aria-label="도면 작업 공간">
+
+    <div class="card canvasCard">
+      <div class="modeBar" role="tablist" aria-label="작업 모드">
+        <button class="modeTab" id="modePlace" type="button" role="tab" aria-selected="true">설비 배치</button>
+        <button class="modeTab" id="modeWall" type="button" role="tab" aria-selected="false">벽·문 편집</button>
+        <button class="modeTab" id="modeUtil" type="button" role="tab" aria-selected="false">가스·물·전기</button>
+      </div>
+
+      <div class="viewbar">
+        <div class="segmented" role="tablist" aria-label="보기 전환">
+          <button class="seg" id="tab2d" role="tab" aria-selected="true" aria-controls="wrap2d">2D 도면</button>
+          <button class="seg" id="tab3d" role="tab" aria-selected="false" aria-controls="wrap3d">3D 보기</button>
+        </div>
+        <span class="spacer"></span>
+        <div class="viewtools" id="tools2d">
+          <button class="switch" id="snapToggle" type="button" role="switch" aria-checked="true">
+            <span class="track" aria-hidden="true"></span>100mm 스냅
+          </button>
+        </div>
+        <div class="viewtools" id="tools3d" hidden>
+          <div class="zoomCtl">
+            <svg class="glyph" aria-hidden="true" width="18" height="18"><use href="#glyph-search"></use></svg>
+            <input type="range" id="zoom3d" min="55" max="260" value="100" aria-label="3D 확대">
+          </div>
+          <button class="btn small" id="btnResetView" type="button">
+            <svg class="glyph" aria-hidden="true" width="18" height="18"><use href="#glyph-rotate-ccw"></use></svg>초기화
+          </button>
+        </div>
+      </div>
+
+      <div class="viewbar second" id="zoneBar">
+        <div class="segmented" role="tablist" aria-label="구역 보기">
+          <button class="seg" id="zoneAll" role="tab" aria-selected="true">전체</button>
+          <button class="seg" id="zoneKitchen" role="tab" aria-selected="false">주방만</button>
+          <button class="seg" id="zoneHall" role="tab" aria-selected="false">홀만</button>
+        </div>
+      </div>
+
+      <div class="modeTools" id="wallBar" hidden>
+        <button class="btn small" id="btnDrawWall" type="button" aria-pressed="false">선으로 새로 그리기</button>
+        <button class="btn small" id="btnDrawUndo" type="button" disabled>마지막 점 빼기</button>
+        <button class="btn small" id="btnDrawClear" type="button" disabled>모두 지우기</button>
+        <button class="switch" id="freeAngleToggle" type="button" role="switch" aria-checked="false">
+          <span class="track" aria-hidden="true"></span>자유 각도
+        </button>
+        <span class="spacer"></span>
+        <button class="btn small key" id="btnAddDoor" type="button">+ 출입문</button>
+        <button class="btn small" id="btnAddPass" type="button">+ 배식구</button>
+      </div>
+
+      <div class="modeTools" id="utilBar" hidden>
+        <div class="chips" id="utilTypeChips" role="group" aria-label="설비 포인트 종류"></div>
+        <p class="hint" id="utilHint">종류를 고르고 도면을 누르면 그 자리에 포인트가 찍혀요. 끌어서 옮기고, 눌러서 종류를 바꿀 수 있어요.</p>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="canvasWrap" id="wrap2d">
+          <canvas id="planCanvas" aria-label="2D 평면도 — 기물을 끌어 옮기고 눌러서 선택하세요"></canvas>
+        </div>
+        <div class="canvasWrap" id="wrap3d" hidden>
+          <canvas id="view3d" aria-label="3D 미리보기 — 드래그해서 360도로 돌려 보세요"></canvas>
+        </div>
+        <div class="floatBar" id="floatBar" hidden role="toolbar" aria-label="선택한 기물 작업">
+          <button class="fb" id="fbRotate" type="button" aria-label="90도 회전" title="90° 회전"><span class="txt">회전</span></button>
+          <button class="fb" id="fbCopy" type="button" aria-label="복사" title="복사"><span class="txt">복사</span></button>
+          <button class="fb" id="fbCond" type="button" aria-label="신품 중고 전환" title="신품↔중고"><span class="txt" id="fbCondText">중고로</span></button>
+          <button class="fb danger" id="fbDelete" type="button" aria-label="삭제" title="삭제"><span class="txt">삭제</span></button>
+        </div>
+      </div>
+
+      <div class="checks" aria-live="polite">
+        <div class="checkRow" id="checkChips"></div>
+        <div class="checkRow" id="energyChips"></div>
+        <ul class="warnList" id="warnList"></ul>
+      </div>
+    </div>
+
+    <div class="card selCard" id="selCard" aria-live="polite">
+      <div id="selBody" class="empty">도면의 기물을 눌러 선택하세요. 끌어서 옮기고, 위에 뜨는 버튼으로 회전·복사·삭제할 수 있어요.</div>
+    </div>
+
+  </section>
+
+  <!-- ============ LEFT: 매장 실측 · 카탈로그 ============ -->
+  <section class="col left" aria-label="매장 실측과 기물 카탈로그">
+
+    <div class="card roomCard">
+      <h2>매장 실측</h2>
+      <div class="presetList" id="presetList" role="group" aria-label="매장 프리셋"></div>
+      <div class="sizeRow">
+        <label for="roomW">전체 가로 (mm)<input id="roomW" type="number" inputmode="numeric" step="100" min="1500" max="12000" value="8000"></label>
+        <label for="roomH">전체 세로 (mm)<input id="roomH" type="number" inputmode="numeric" step="100" min="1500" max="12000" value="6500"></label>
+      </div>
+      <p class="roomMeta" id="roomMeta"></p>
+      <div class="roomActions">
+        <button class="btn small" id="btnFloorSheet" type="button">외곽·기둥 실측</button>
+        <button class="btn small" id="btnShelf" type="button">저장함</button>
+        <button class="btn small" id="btnResetLayout" type="button">표준 배치</button>
+        <button class="btn small" id="btnClear" type="button">모두 비우기</button>
+      </div>
+    </div>
+
+    <div class="card catalogCard">
+      <div class="catHead">
+        <h2>기물 카탈로그</h2>
+        <button class="btn small key" id="btnNewCustom" type="button">+ 제작 설비</button>
+      </div>
+      <div class="searchBox">
+        <svg class="glyph" aria-hidden="true"><use href="#glyph-search"></use></svg>
+        <input id="catSearch" type="search" inputmode="search" placeholder="기물 이름 검색 (예: 간택기, 테이블, 기둥)" aria-label="기물 검색">
+      </div>
+      <div class="chips" id="catChips" role="group" aria-label="카테고리 필터"></div>
+      <ul class="catalogList" id="catalogList"></ul>
+    </div>
+
+  </section>
+
+  <!-- ============ RIGHT: 견적 ============ -->
+  <section class="col right" aria-label="실시간 견적">
+    <div class="card quoteCard">
+      <p class="qLabel">전체 합계 (현재 구성 예상 견적)</p>
+      <p class="big" id="quoteNow">0<span class="unit">원</span></p>
+      <p class="qSub" id="quoteSub">신품 전체 0원 · 중고 전체 0원</p>
+      <p class="qSave" id="quoteSave">신품 대비 0원 절약</p>
+
+      <div class="zoneTable" id="quoteZones"></div>
+      <div class="energyBox" id="energyBox" aria-live="polite"></div>
+
+      <div class="qToggle">
+        <button class="btn small" id="btnAllNew" type="button">전체 신품으로</button>
+        <button class="btn small" id="btnAllUsed" type="button">전체 중고로</button>
+      </div>
+
+      <div class="qTable" id="quoteTable"></div>
+      <div class="qTotalRow" id="quoteTotalRow"><span>전체 합계</span><b id="quoteTotal">0원</b></div>
+      <p class="qNote" id="quoteNote">신품 단가: 한미에프앤씨 구의점 견적 반영 항목 포함 · VAT 별도 · 설치·운반 250,000원·국산 수전 60,000원 별도 옵션</p>
+
+      <div class="qActions">
+        <button class="btn key full" id="btnSavePng" type="button">
+          <svg class="glyph" aria-hidden="true" width="18" height="18"><use href="#glyph-download"></use></svg>도면·견적 PNG 저장
+        </button>
+        <button class="btn full" id="btnCopyQuote" type="button">
+          <svg class="glyph" aria-hidden="true" width="18" height="18"><use href="#glyph-share"></use></svg>견적 요약 복사
+        </button>
+        <a class="btn full" id="linkPrompt" href="prompt:피크테이블 주방·홀 통합 도면에서 현재 배치와 견적을 저장하고 싶어요">
+          <svg class="glyph" aria-hidden="true" width="18" height="18"><use href="#glyph-mail"></use></svg>저장 · 상담 요청
+        </a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 확인 시트 -->
+<div class="sheetBackdrop" id="sheetBackdrop" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetMsg">
+    <div>
+      <p class="sMsg" id="sheetMsg"></p>
+      <p class="sSub" id="sheetSub"></p>
+    </div>
+    <div class="sBtns">
+      <button class="btn" id="sheetCancel" type="button">취소</button>
+      <button class="btn key" id="sheetOk" type="button">확인</button>
+    </div>
+  </div>
+</div>
+
+<!-- 견적 요약 시트 -->
+<div class="sheetBackdrop" id="summaryBackdrop" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
+    <div>
+      <p class="sMsg" id="summaryTitle">견적 요약</p>
+      <p class="sSub">아래 내용을 길게 눌러 전체 선택한 뒤 복사할 수 있어요.</p>
+    </div>
+    <textarea class="summaryText" id="summaryText" readonly rows="12" spellcheck="false" aria-label="견적 요약 텍스트"></textarea>
+    <div class="sBtns">
+      <button class="btn" id="summarySelect" type="button">전체 선택</button>
+      <button class="btn key" id="summaryClose" type="button">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 저장함 (매장별 도면 A안 / B안) -->
+<div class="sheetBackdrop" id="shelfBackdrop" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="shelfTitle">
+    <div class="sheetHead">
+      <p class="sMsg" id="shelfTitle">저장함 · 매장별 도면</p>
+      <button class="btn ghost small" id="shelfClose" type="button">닫기</button>
+    </div>
+    <div class="shelfSaveRow">
+      <label class="fField"><span>매장 이름 (예: 경희대점 A안)</span>
+        <input id="shelfName" type="text" placeholder="경희대점 A안" maxlength="40" autocomplete="off">
+      </label>
+      <button class="btn key" id="btnShelfSave" type="button">현재 도면 저장</button>
+    </div>
+    <p class="hint">현재 외곽 벽(자유 다각형)·문·배식구·기둥·유틸리티 포인트·기물 배치·신품/중고 선택이 통째로 저장돼요. 같은 이름으로 다시 저장하면 덮어써요.</p>
+    <ul class="shelfList" id="shelfList"></ul>
+  </div>
+</div>
+
+<!-- 바닥 실측 · 기둥 시트 -->
+<div class="sheetBackdrop" id="floorBackdrop" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="floorTitle">
+    <div class="sheetHead">
+      <p class="sMsg" id="floorTitle">바닥 실측 · 기둥</p>
+      <button class="btn ghost small" id="floorClose" type="button">닫기</button>
+    </div>
+    <div class="formBlock">
+      <p class="fLabel">외곽 형태 (정사각·직사각이 아닌 매장)</p>
+      <div class="chips" id="shapeChips"></div>
+      <div id="shapeOpts" class="shapeOpts"></div>
+    </div>
+    <div class="formBlock">
+      <p class="fLabel">기둥 · 죽는 공간 추가 (실측 mm)</p>
+      <div class="chips" id="obsKindChips"></div>
+      <div class="dimRow">
+        <label>가로(mm)<input id="obsW" type="number" inputmode="numeric" step="50" min="100" max="5000" value="500"></label>
+        <span class="x" aria-hidden="true">×</span>
+        <label>세로(mm)<input id="obsH" type="number" inputmode="numeric" step="50" min="100" max="5000" value="500"></label>
+        <button class="btn key" id="btnAddObs" type="button">추가</button>
+      </div>
+      <p class="hint">추가한 기둥은 도면에서 끌어 옮기거나, 선택 후 X·Y(mm)를 직접 넣어 정확히 놓을 수 있어요. 견적은 0원(제외)입니다.</p>
+    </div>
+    <div class="sBtns single"><button class="btn key" id="floorDone" type="button">확인</button></div>
+  </div>
+</div>
+
+<!-- 제작 설비 시트 -->
+<div class="sheetBackdrop" id="customBackdrop" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="customTitle">
+    <div class="sheetHead">
+      <p class="sMsg" id="customTitle">제작 설비 추가</p>
+      <button class="btn ghost small" id="customClose" type="button">닫기</button>
+    </div>
+    <label class="fField"><span>설비 이름</span><input id="cfName" type="text" placeholder="예: 제작 3구 철판 구이대" maxlength="30"></label>
+    <div class="formBlock"><p class="fLabel">구역</p><div class="chips" id="cfZoneChips"></div></div>
+    <div class="formBlock"><p class="fLabel">유형</p><div class="chips" id="cfCatChips"></div></div>
+    <div class="dimRow3">
+      <label>가로(mm)<input id="cfW" type="number" inputmode="numeric" step="10" min="100" max="6000" value="1000"></label>
+      <label>세로(mm)<input id="cfD" type="number" inputmode="numeric" step="10" min="100" max="6000" value="600"></label>
+      <label>높이(mm)<input id="cfH" type="number" inputmode="numeric" step="10" min="50" max="3000" value="850"></label>
+    </div>
+    <div class="dimRow2">
+      <label>신품 단가(원)<input id="cfNew" type="number" inputmode="numeric" step="1000" min="0" value="0"></label>
+      <label>중고 단가(원)<input id="cfUsed" type="number" inputmode="numeric" step="1000" min="0" value="0"></label>
+    </div>
+    <label class="fField" id="cfSeatsField"><span>좌석 수 (홀 테이블·좌석일 때)</span><input id="cfSeats" type="number" inputmode="numeric" step="1" min="0" max="30" value="0"></label>
+    <p class="hint">만들면 카탈로그에 저장돼 다음 배치에서도 다시 꺼내 쓸 수 있어요. 단가는 0원으로 두고 나중에 바꿔도 됩니다. 견적 합계에는 입력한 단가 그대로 합산됩니다.</p>
+    <div class="sBtns">
+      <button class="btn" id="cfCancel" type="button">취소</button>
+      <button class="btn key" id="cfSubmit" type="button">만들어서 배치</button>
+    </div>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
