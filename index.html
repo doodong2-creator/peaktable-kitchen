@@ -116,6 +116,13 @@
         <p class="hint" id="utilHint">종류를 고르고 도면을 누르면 그 자리에 포인트가 찍혀요. 끌어서 옮기고, 눌러서 종류를 바꿀 수 있어요. 「📍 현장 메모」를 켜고 도면을 누르면 메모 핀을 꽂아요.</p>
       </div>
 
+      <div class="modeTools" id="placeBar" hidden>
+        <button class="switch" id="btnMultiSel" type="button" role="switch" aria-checked="false" title="기물을 여러 개 골라 줄맞춤·등간격·묶음 복사">
+          <span class="track" aria-hidden="true"></span>☑️ 다중 선택
+        </button>
+        <p class="hint" id="multiHint">다중 선택을 켜고 기물을 여러 개 누르면 아래 정렬 바에서 줄맞춤·등간격·묶음 복사·삭제를 할 수 있어요. PC는 Shift+클릭도 돼요.</p>
+      </div>
+
       <div class="stage" id="stage">
         <div class="canvasWrap" id="wrap2d">
           <canvas id="planCanvas" aria-label="2D 평면도 — 기물을 끌어 옮기고 눌러서 선택하세요"></canvas>
@@ -128,6 +135,26 @@
           <button class="fb" id="fbCopy" type="button" aria-label="복사" title="복사"><span class="txt">복사</span></button>
           <button class="fb" id="fbCond" type="button" aria-label="신품 중고 전환" title="신품↔중고"><span class="txt" id="fbCondText">중고로</span></button>
           <button class="fb danger" id="fbDelete" type="button" aria-label="삭제" title="삭제"><span class="txt">삭제</span></button>
+        </div>
+      </div>
+
+      <div class="alignBar" id="alignBar" hidden role="toolbar" aria-label="선택한 기물 정렬">
+        <span class="abCount" id="alignCount">2개 선택</span>
+        <div class="abGroup" role="group" aria-label="줄맞춤">
+          <button class="ab" type="button" data-align="left">⬅ 왼쪽</button>
+          <button class="ab" type="button" data-align="top">⬆ 위쪽</button>
+          <button class="ab" type="button" data-align="right">➡ 오른쪽</button>
+          <button class="ab" type="button" data-align="bottom">⬇ 아래쪽</button>
+          <button class="ab" type="button" data-align="hcenter">↔ 가로중앙</button>
+          <button class="ab" type="button" data-align="vcenter">↕ 세로중앙</button>
+        </div>
+        <div class="abGroup" role="group" aria-label="등간격">
+          <button class="ab" type="button" id="btnDistH" data-dist="h">가로 등간격</button>
+          <button class="ab" type="button" id="btnDistV" data-dist="v">세로 등간격</button>
+        </div>
+        <div class="abGroup" role="group" aria-label="묶음 작업">
+          <button class="ab" type="button" id="btnGroupCopy">📋 묶음 복사</button>
+          <button class="ab danger" type="button" id="btnGroupDelete">🗑 선택 삭제</button>
         </div>
       </div>
 
@@ -255,6 +282,10 @@
       <p class="sMsg" id="shelfTitle">저장함 · 매장별 도면</p>
       <button class="btn ghost small" id="shelfClose" type="button">닫기</button>
     </div>
+    <div class="shelfCompareRow">
+      <button class="btn small key" id="btnShelfCompare" type="button">🔀 2개 안 비교</button>
+      <span class="hint">저장한 A안·B안(또는 현재 도면)을 나란히 비교해요.</span>
+    </div>
     <div class="shelfSaveRow">
       <label class="fField"><span>매장 이름 (예: 경희대점 A안)</span>
         <input id="shelfName" type="text" placeholder="경희대점 A안" maxlength="40" autocomplete="off">
@@ -352,6 +383,49 @@
       <button class="btn danger" id="wallResetAll" type="button">기물·벽·유틸 전부 비우기</button>
       <button class="btn key" id="wallResetCancel" type="button">취소</button>
     </div>
+  </div>
+</div>
+
+<!-- 📸 현장 사진 크게 보기 -->
+<div class="sheetBackdrop photoBackdrop" id="photoBackdrop" hidden>
+  <div class="photoViewer" role="dialog" aria-modal="true" aria-label="현장 사진 크게 보기">
+    <img id="photoBigImg" alt="현장 사진 크게 보기">
+    <div class="photoViewerBtns">
+      <button class="btn" id="photoBigClose" type="button">닫기</button>
+      <button class="btn danger" id="photoBigDel" type="button">🗑 사진 삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- 🔀 A안 vs B안 비교 — 도면 고르기 -->
+<div class="sheetBackdrop" id="comparePickBackdrop" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="comparePickTitle">
+    <div class="sheetHead">
+      <p class="sMsg" id="comparePickTitle">🔀 A안 vs B안 — 비교할 도면 고르기</p>
+      <button class="btn ghost small" id="comparePickClose" type="button">닫기</button>
+    </div>
+    <div class="cmpPickGrid">
+      <label class="fField"><span>A안</span><select id="cmpSelA" aria-label="A안 도면"></select></label>
+      <label class="fField"><span>B안</span><select id="cmpSelB" aria-label="B안 도면"></select></label>
+    </div>
+    <p class="hint">현재 작업 중인 도면도 고를 수 있어요. 같은 도면을 두 번 고르면 차이가 0으로 나와요.</p>
+    <div class="sBtns">
+      <button class="btn" id="comparePickCancel" type="button">취소</button>
+      <button class="btn key" id="comparePickGo" type="button">나란히 비교</button>
+    </div>
+  </div>
+</div>
+
+<!-- 🔀 A안 vs B안 나란히 비교 -->
+<div class="sheetBackdrop" id="compareBackdrop" hidden>
+  <div class="sheet compareSheet" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
+    <div class="sheetHead">
+      <p class="sMsg" id="compareTitle">🔀 A안 vs B안 나란히 비교</p>
+      <button class="btn ghost small" id="compareClose" type="button">닫기</button>
+    </div>
+    <div class="cmpPlans" id="cmpPlans"></div>
+    <div class="cmpTableWrap"><table class="cmpTable" id="cmpTable"></table></div>
+    <p class="hint" id="cmpNote"></p>
   </div>
 </div>
 

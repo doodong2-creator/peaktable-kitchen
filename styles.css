@@ -626,3 +626,74 @@ input::placeholder { color: var(--quiet); opacity: 1; }
   .lockBtn.undoBtn .ubTxt { display: none; }
   .undoWrap { display: none; }
 }
+
+/* ---------- v6: 📸 현장 사진 · ☑️ 다중 선택 정렬 바 · 🔀 A/B 비교 ---------- */
+.pinPhotoBox { margin-top: 8px; padding: 8px; border-radius: 12px; background: var(--fill); display: flex; flex-direction: column; gap: 6px; }
+.pinPhotoHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: var(--quiet); }
+.pinPhotoHead .btn.small { min-height: 38px; padding: 0 10px; font-size: 12px; border-radius: 10px; flex: none; }
+.pinPhotos { display: flex; gap: 6px; flex-wrap: wrap; }
+.pinPhotoThumb { width: 88px; height: 66px; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--fill-2); cursor: pointer; flex: none; }
+.pinPhotoThumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pinPhotoThumb:active { transform: scale(0.97); }
+.pinPhotoInput { display: none; }
+.photoBackdrop { align-items: center; z-index: 80; }
+.photoViewer { width: 100%; max-width: 760px; background: var(--card); border-radius: 18px; padding: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
+.photoViewer img { width: 100%; max-height: 70vh; object-fit: contain; border-radius: 12px; background: var(--fill); display: block; }
+.photoViewerBtns { display: flex; gap: 8px; }
+.photoViewerBtns .btn { flex: 1 1 0; }
+@media (min-width: 560px) { .photoViewerBtns .btn { flex: 0 0 auto; min-width: 120px; margin-left: auto; } }
+
+.alignBar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 7px 8px; border-radius: 14px; background: var(--fill); font-size: 12px; }
+.alignBar[hidden] { display: none; }
+.alignBar .abCount { font-weight: 800; font-size: 12px; padding: 0 4px; white-space: nowrap; }
+.alignBar .abGroup { display: flex; flex-wrap: wrap; gap: 4px; }
+.alignBar .ab { min-height: 40px; padding: 0 9px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: transform 120ms ease-out; }
+.alignBar .ab:active { transform: scale(0.97); }
+.alignBar .ab.danger { color: var(--red); }
+.alignBar .ab[hidden] { display: none; }
+.alignBar.locked { opacity: .55; }
+.multiChip { pointer-events: none; min-height: 32px; padding: 0 10px; font-size: 12px; }
+@media (max-width: 520px) {
+  .alignBar .ab { min-height: 38px; padding: 0 8px; font-size: 11.5px; }
+  .alignBar .abGroup { gap: 3px; }
+}
+
+.shelfCompareRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.shelfCompareRow .btn.small { min-height: 40px; padding: 0 10px; font-size: 12.5px; border-radius: 11px; }
+.shelfCompareRow .hint { flex: 1 1 140px; }
+.cmpPickGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cmpPickGrid select { min-height: 44px; width: 100%; min-width: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 10px; font-size: 13.5px; }
+@media (max-width: 420px) { .cmpPickGrid { grid-template-columns: 1fr; } }
+#comparePickBackdrop { z-index: 74; }
+#compareBackdrop { z-index: 76; }
+.sheet.compareSheet { max-width: 760px; }
+.cmpPlans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 620px) { .cmpPlans { grid-template-columns: 1fr; } }
+.cmpPlan { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; background: var(--fill); min-width: 0; }
+.cmpPlanHead { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cmpTag { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 24px; padding: 0 8px; border-radius: 999px; background: var(--key); color: var(--on-key); font-size: 12px; font-weight: 800; }
+.cmpPlan-b .cmpTag { outline: 2px solid var(--key); outline-offset: 1px; background: var(--card); color: var(--text); }
+.cmpName { font-size: 13px; font-weight: 800; overflow-wrap: anywhere; }
+.cmpThumb { border-radius: 10px; overflow: hidden; background: var(--card); aspect-ratio: 560 / 380; display: flex; align-items: center; justify-content: center; }
+.cmpThumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cmpNoThumb { font-size: 12px; color: var(--quiet); }
+.cmpPlan .btn.small { min-height: 40px; font-size: 12.5px; border-radius: 11px; }
+.cmpTableWrap { overflow-x: auto; border-radius: 12px; background: var(--fill); }
+.cmpTable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cmpTable th, .cmpTable td { padding: 8px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.cmpTable th { font-size: 11.5px; color: var(--quiet); font-weight: 700; white-space: nowrap; }
+.cmpTable tr:last-child td { border-bottom: 0; }
+.cmpTable td.cmpLabel { font-weight: 700; color: var(--quiet); white-space: nowrap; }
+.cmpTable td.cmpVal { font-weight: 800; white-space: nowrap; }
+.cmpTable td.cmpVal small { display: block; font-weight: 500; font-size: 11px; color: var(--quiet); white-space: normal; }
+.cmpTable td.cmpVal.bad { color: var(--red); }
+.cmpTable td.cmpDelta { font-weight: 800; white-space: nowrap; color: var(--quiet); }
+.cmpTable tr.mid td.cmpDelta { color: var(--text); }
+.cmpTable tr.hi td { background: var(--amber-bg); }
+.cmpTable tr.hi td.cmpDelta { color: var(--amber); }
+.cmpTable .cmpHiBadge { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--amber); color: var(--card); font-size: 10.5px; font-weight: 800; vertical-align: middle; }
+@media (max-width: 520px) {
+  .cmpTable { font-size: 11.5px; }
+  .cmpTable th, .cmpTable td { padding: 7px 6px; }
+  .cmpTable .cmpHiBadge { display: block; margin: 2px 0 0; width: max-content; }
+}

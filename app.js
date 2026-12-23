@@ -105,6 +105,10 @@
   var K_SAVED = 'ptk.saved.';
   var K_PINS = 'ptk.pins';
   var K_MAGNET = 'ptk.magnet';
+  var PIN_PHOTO_MAX = 3;                // 핀당 현장 사진 최대 장수
+  var PIN_PHOTO_BUCKET = 'pin-photos';  // Supabase Storage 공개 버킷
+  var PIN_PHOTO_MAX_SIDE = 1000;        // 리사이즈 최대 변 (px)
+  var PIN_PHOTO_QUALITY = 0.75;         // JPEG 품질
   var storedIds = [];
 
   // ------------------------------------------------------------------
@@ -189,7 +193,10 @@
     pinSel: null,         // 선택한 메모 핀 id
     pinMode: false,       // 가스·물·전기 모드의 '현장 메모' 토글
     magnet: true,         // 🧲 벽 자석 (스냅과 별개 토글)
-    tape: { on: false, a: null, b: null, hover: null }   // 📐 줄자 (저장 안 함)
+    tape: { on: false, a: null, b: null, hover: null },  // 📐 줄자 (저장 안 함)
+    multi: false,         // ☑️ 다중 선택 모드
+    selIds: [],           // 다중 선택된 기물 id 목록
+    photoView: null       // { pinId, index } — 현장 사진 크게 보기
   };
 
   // 저장함(매장별 도면 A/B안): ptk.saved.index + ptk.saved.<id>
@@ -230,7 +237,7 @@
       if (!p) return;
       var x = Number(p.x), y = Number(p.y);
       if (!isFinite(x) || !isFinite(y)) return;
-      S.pins.push({ id: p.id || newId('m'), x: x, y: y, text: String(p.text || '').slice(0, 60) });
+      S.pins.push(pinFromRaw(p, x, y));
     });
   }
   function savePins() { if (S.shareMode) return; store.set(K_PINS, JSON.stringify(S.pins || [])); rtTouch(); histTouch(); }
@@ -740,7 +747,7 @@
     });
     S.room.preset = preset.id;
     S.items = preset.items.map(function (p) { return makeItem(p.t, p.x, p.y, p.rot, p.cond); });
-    S.sel = null; S.wallSel = null; S.utilSel = null; S.drawWall = null;
+    S.sel = null; S.selIds = []; S.wallSel = null; S.utilSel = null; S.drawWall = null;
     S.activeSaveId = null; S.activeSaveName = null;
     if (!S.utilities) S.utilities = []; // 프리셋에는 유틸 포인트가 없음 → 기존 포인트 유지? 새 도면이므로 비우지 않고 그대로 둠
   }
@@ -757,7 +764,7 @@
     });
     S.room.preset = null;
     S.items = [];
-    S.sel = null; S.wallSel = null; S.utilSel = null; S.drawWall = null;
+    S.sel = null; S.selIds = []; S.wallSel = null; S.utilSel = null; S.drawWall = null;
     S.activeSaveId = null; S.activeSaveName = null;
     if (!S.utilities) S.utilities = [];
   }
@@ -1170,7 +1177,11 @@
       'selCard', 'btnCollab', 'collabBar', 'collabDot', 'collabStatus', 'btnCollabCopy', 'btnCollabView', 'btnCollabLeave',
       'collabBackdrop', 'collabClose', 'collabCodeInput', 'collabSheetMsg', 'collabRandom', 'collabStart',
       'wallResetBackdrop', 'wallResetWalls', 'wallResetAll', 'wallResetCancel', 'btnDelSel', 'btnWallReset',
-      'btnUndo', 'btnRedo', 'magnetToggle', 'btnPinMode', 'btnTape'
+      'btnUndo', 'btnRedo', 'magnetToggle', 'btnPinMode', 'btnTape',
+      'placeBar', 'btnMultiSel', 'alignBar', 'alignCount', 'btnDistH', 'btnDistV', 'btnGroupCopy', 'btnGroupDelete',
+      'photoBackdrop', 'photoBigImg', 'photoBigClose', 'photoBigDel',
+      'btnShelfCompare', 'comparePickBackdrop', 'comparePickClose', 'comparePickCancel', 'comparePickGo', 'cmpSelA', 'cmpSelB',
+      'compareBackdrop', 'compareClose', 'cmpPlans', 'cmpTable', 'cmpNote', 'compareTitle'
     ].forEach(function (id) { els[id] = $(id); });
   }
 
@@ -1781,6 +1792,10 @@
     A.overlaps.forEach(function (o) { overlapIds[o.a] = true; overlapIds[o.b] = true; });
     A.oob.forEach(function (id) { oobIds[id] = true; });
     var sel = (!report && S.mode === 'place' && S.sel) ? findItem(S.sel) : null;
+    var selSet = {};
+    if (!report && S.mode === 'place') {
+      (S.selIds && S.selIds.length ? S.selIds : (S.sel ? [S.sel] : [])).forEach(function (sid) { selSet[sid] = true; });
+    }
     var labelJobs = [];
     // 신품(블루/시안) vs 중고(앰버/오렌지) — 카테고리 색은 앞면 라인 등에 유지
     var tierNew = theme.dark ? '#4FC3F7' : '#0B76B8';
@@ -1796,7 +1811,7 @@
       var isUsed = it.cond === 'used';
       var tCol = isObs ? col : (isUsed ? tierUsed : tierNew);
       var warn = !!overlapIds[it.id] || !!oobIds[it.id];
-      var isSel = sel && sel.id === it.id;
+      var isSel = !!selSet[it.id];
       var rad = Math.min(6, pw * 0.14, ph * 0.14);
 
       roundRectPath(ctx, px + 1, py + 1, Math.max(2, pw - 2), Math.max(2, ph - 2), rad);
@@ -2091,6 +2106,23 @@
       ctx.beginPath(); ctx.arc(mpx, mpy - 16, 6.4, 0, Math.PI * 2); ctx.fillStyle = pinCol; ctx.fill();
       ctx.lineWidth = 1.6; ctx.strokeStyle = theme.card; ctx.stroke();
       ctx.beginPath(); ctx.arc(mpx, mpy, 2.6, 0, Math.PI * 2); ctx.fillStyle = pinCol; ctx.fill();
+      var mPhN = pinPhotoList(mp.photos).length;
+      if (mPhN) {
+        // 사진이 붙은 핀 — 핀 머리 오른쪽 위에 작은 카메라 배지
+        var camX = mpx + 12, camY = mpy - 22;
+        ctx.beginPath(); ctx.arc(camX, camY, 8.5, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(theme.card, 0.97); ctx.fill();
+        ctx.lineWidth = 1.3; ctx.strokeStyle = rgba(pinCol, 0.85); ctx.stroke();
+        ctx.fillStyle = pinCol;
+        roundRectPath(ctx, camX - 4.8, camY - 2.4, 9.6, 6.8, 1.6); ctx.fill();
+        ctx.fillRect(camX - 2.2, camY - 4.2, 4.4, 2.2);
+        ctx.beginPath(); ctx.arc(camX, camY + 1, 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(theme.card, 0.96); ctx.fill();
+        if (mPhN > 1) {
+          ctx.font = '800 8px Pretendard, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = pinCol; ctx.fillText(String(mPhN), camX + 8.5, camY - 6.5);
+        }
+      }
       ctx.restore();
       pill(ctx, '📍 ' + pinLabel(mp.text), clamp(mpx, 52, cw - 52), clamp(mpy - 33, 12, ch - 12), 10, rgba(theme.card, 0.96), pinCol, 800);
     }
@@ -3281,6 +3313,16 @@
         ph += '<div class="chips" style="margin-top:6px">' + ['단차 15cm', '천장 보 낮음', '기존 배관', '누수 흔적', '환기 주의'].map(function (tx) {
           return '<button class="chip" type="button" data-pintext="' + escapeHtml(tx) + '">' + escapeHtml(tx) + '</button>';
         }).join('') + '</div>';
+        var phP = pinPhotoList(pin.photos);
+        ph += '<div class="pinPhotoBox"><div class="pinPhotoHead"><span>📸 현장 사진 (' + phP.length + '/' + PIN_PHOTO_MAX + ')</span>' +
+          '<button class="btn small key" type="button" data-pinphoto="add"' + (phP.length >= PIN_PHOTO_MAX ? ' disabled' : '') + '>📷 사진 추가</button></div>' +
+          '<input type="file" id="pinPhotoInput" class="pinPhotoInput" accept="image/*" multiple hidden aria-label="현장 사진 선택">' +
+          (phP.length
+            ? '<div class="pinPhotos">' + phP.map(function (u, pi2) {
+                return '<button class="pinPhotoThumb" type="button" data-pinphoto="view" data-idx="' + pi2 + '" aria-label="현장 사진 ' + (pi2 + 1) + ' 크게 보기"><img src="' + escapeHtml(u) + '" alt="현장 사진 ' + (pi2 + 1) + '"></button>';
+              }).join('') + '</div>'
+            : '<p class="hint">최대 ' + PIN_PHOTO_MAX + '장 · 1000px 이하 JPEG로 자동으로 줄여 저장해요. 누르면 크게 보고 삭제할 수 있어요.</p>') +
+          '</div>';
         ph += '<div class="fieldGrid">' +
           '<label>X(mm)<input type="number" inputmode="numeric" data-pf="x" value="' + Math.round(pin.x) + '" step="10" min="0" max="' + S.room.w + '" aria-label="메모 핀 X"></label>' +
           '<label>Y(mm)<input type="number" inputmode="numeric" data-pf="y" value="' + Math.round(pin.y) + '" step="10" min="0" max="' + S.room.h + '" aria-label="메모 핀 Y"></label>' +
@@ -3359,6 +3401,20 @@
     if (els.selCard) els.selCard.classList.toggle('vertexCard', S.mode === 'wall' && !!S.wallSel && !S.drawWall);
     if (S.mode === 'wall') { renderWallPanel(body); lockSelBody(body); return; }
     if (S.mode === 'util') { renderUtilPanel(body); lockSelBody(body); return; }
+    var mIds = getSelIds();
+    if (mIds.length >= 2) {
+      var mItems = mIds.map(findItem).filter(Boolean);
+      body.className = '';
+      var mHtml = '<div class="selHead"><div><div class="selName">☑️ ' + mItems.length + '개 기물 선택</div>' +
+        '<div class="selMeta">도면 아래 정렬 바에서 줄맞춤 · 등간격 · 묶음 복사 · 선택 삭제' + (S.locked ? ' · 🔒 잠금 중' : '') + '</div></div></div>' +
+        '<div class="chips" style="margin-top:8px">' + mItems.slice(0, 12).map(function (mi) {
+          var mf = infoOf(mi);
+          return '<span class="chip multiChip">' + escapeHtml(mf ? mf.name : '기물') + '</span>';
+        }).join('') + (mItems.length > 12 ? '<span class="chip multiChip">+' + (mItems.length - 12) + '</span>' : '') + '</div>';
+      body.innerHTML = mHtml;
+      lockSelBody(body);
+      return;
+    }
     var it = S.sel ? findItem(S.sel) : null;
     if (!it) {
       body.className = 'empty';
@@ -3454,7 +3510,7 @@
   function updateFloatBar() {
     var bar = els.floatBar;
     var it = S.sel ? findItem(S.sel) : null;
-    if (S.mode !== 'place' || S.view !== '2d' || !it || S.locked) { bar.hidden = true; return; }
+    if (S.mode !== 'place' || S.view !== '2d' || !it || S.locked || getSelIds().length >= 2) { bar.hidden = true; return; }
     var cv = els.planCanvas;
     var cw = cv.clientWidth, ch = cv.clientHeight;
     if (cw < 20) { bar.hidden = true; return; }
@@ -3633,11 +3689,13 @@
     updateSelPanel();
     updateQuote();
     updateFloatBar();
+    updateAlignBar();
     if (S.view === '2d') drawPlan(); else draw3D();
   }
 
   function select(id) {
     S.sel = id || null;
+    S.selIds = id ? [id] : [];
     refreshNow();
   }
 
@@ -3735,7 +3793,7 @@
     var g = grab; grab = null;
     if (g.type === 'pan') {
       if (!g.moved) {
-        if (g.onTap === 'deselect') { if (S.sel) { S.sel = null; refreshNow(); } }
+        if (g.onTap === 'deselect') { if (S.sel || (S.selIds && S.selIds.length)) { S.sel = null; S.selIds = []; refreshNow(); } }
         else if (g.onTap === 'wallClear') { if (S.wallSel) { S.wallSel = null; refreshNow(); } }
       }
       if (RT.pendingRemote) { var stPan = RT.pendingRemote; RT.pendingRemote = null; rtApplyState(stPan, true); }
@@ -3894,8 +3952,8 @@
     if (S.locked) {
       if (S.mode === 'place') {
         var hitL = hitTest(p.x, p.y);
-        if (hitL) { if (S.sel !== hitL.id) { S.sel = hitL.id; refreshNow(); } }
-        else if (S.sel) { S.sel = null; refreshNow(); }
+        if (hitL) { if (S.sel !== hitL.id) { S.sel = hitL.id; S.selIds = [hitL.id]; refreshNow(); } }
+        else if (S.sel) { S.sel = null; S.selIds = []; refreshNow(); }
       }
       grab = { type: 'pan', startX: e.clientX, startY: e.clientY, cx: plan.cx, cy: plan.cy, moved: false, pid: e.pointerId, onTap: 'none' };
       try { cv.setPointerCapture(e.pointerId); } catch (err) { }
@@ -4009,10 +4067,15 @@
       return;
     }
 
-    // ---- 설비 배치 모드 (기존 동작)
+    // ---- 설비 배치 모드 (기존 동작 + ☑️ 다중 선택)
     var hit = hitTest(p.x, p.y);
     if (hit) {
-      if (S.sel !== hit.id) { S.sel = hit.id; refreshNow(); }
+      if (S.multi || e.shiftKey) {
+        toggleMultiSel(hit.id);
+        e.preventDefault();
+        return;
+      }
+      if (S.sel !== hit.id) { S.sel = hit.id; S.selIds = [hit.id]; refreshNow(); }
       else updateFloatBar();
       grab = { type: 'item', id: hit.id, offX: p.x - hit.x, offY: p.y - hit.y, moved: false, pid: e.pointerId };
       try { cv.setPointerCapture(e.pointerId); } catch (err) { }
@@ -4309,12 +4372,12 @@
       if (!pm) return;
       var px0 = Number(pm.x), py0 = Number(pm.y);
       if (!isFinite(px0) || !isFinite(py0)) return;
-      S.pins.push({ id: pm.id || newId('m'), x: px0, y: py0, text: String(pm.text || '').slice(0, 60) });
+      S.pins.push(pinFromRaw(pm, px0, py0));
     });
     S.pinSel = null;
     S.shareMode = true;
     S.locked = true;
-    S.sel = null; S.wallSel = null; S.utilSel = null; S.drawWall = null;
+    S.sel = null; S.selIds = []; S.wallSel = null; S.utilSel = null; S.drawWall = null;
     S.mode = 'place';
     S.zoneView = 'all';
     resetPlanView();
@@ -4484,7 +4547,7 @@
         if (!pm) return;
         var pxx = Number(pm.x), pyy = Number(pm.y);
         if (!isFinite(pxx) || !isFinite(pyy)) return;
-        S.pins.push({ id: pm.id || newId('m'), x: pxx, y: pyy, text: String(pm.text || '').slice(0, 60) });
+        S.pins.push(pinFromRaw(pm, pxx, pyy));
       });
       if (S.wallSel) {
         if (S.wallSel.kind === 'vertex' && (S.wallSel.index < 0 || S.wallSel.index >= floorPoly(S.room).length)) S.wallSel = null;
@@ -4829,7 +4892,7 @@
         if (!pm) return;
         var x = Number(pm.x), y = Number(pm.y);
         if (!isFinite(x) || !isFinite(y)) return;
-        S.pins.push({ id: pm.id || newId('m'), x: x, y: y, text: String(pm.text || '').slice(0, 60) });
+        S.pins.push(pinFromRaw(pm, x, y));
       });
       if (S.sel && !findItem(S.sel)) S.sel = null;
       if (S.utilSel && !S.utilities.some(function (u) { return u.id === S.utilSel; })) S.utilSel = null;
@@ -4980,6 +5043,7 @@
     if (S.mode === m) return;
     S.mode = m;
     S.wallSel = null; S.utilSel = null; S.drawWall = null; S.pinSel = null;
+    if (m !== 'place') { S.multi = false; S.selIds = []; }
     if (m !== 'util') S.pinMode = false;
     if (m !== 'place' && S.view !== '2d') setView('2d');
     refreshNow();
@@ -4992,6 +5056,8 @@
       els.modeUtil.setAttribute('aria-selected', m === 'util' ? 'true' : 'false');
       els.wallBar.hidden = !(m === 'wall' && is2d);
       els.utilBar.hidden = !(m === 'util' && is2d);
+      if (els.placeBar) els.placeBar.hidden = !(m === 'place' && is2d);
+      if (els.btnMultiSel) els.btnMultiSel.setAttribute('aria-checked', S.multi ? 'true' : 'false');
       els.tools2d.hidden = !(is2d && m === 'place');
       if (els.zoomBar) els.zoomBar.hidden = !is2d;
       updateZoomUI();
@@ -5288,12 +5354,141 @@
   /* ---------- 📍 현장 메모 핀 ---------- */
   function pinById(id) { var r = null; (S.pins || []).forEach(function (p) { if (p.id === id) r = p; }); return r; }
   function pinLabel(text) { var t = String(text || '').trim(); if (!t) return '메모'; return t.length > 12 ? t.slice(0, 12) + '…' : t; }
+
+  /* ---------- 📸 현장 메모 핀 사진 — 리사이즈(1000px·JPEG 0.75) · Storage 업로드 · 크게 보기/삭제 ---------- */
+  function pinPhotoList(raw) {
+    var out = [];
+    if (!raw || !raw.length) return out;
+    for (var i = 0; i < raw.length && out.length < PIN_PHOTO_MAX; i++) {
+      var u = raw[i];
+      if (typeof u === 'string' && u && (u.indexOf('data:image/') === 0 || /^https:\/\//.test(u))) out.push(u);
+    }
+    return out;
+  }
+  function pinFromRaw(pm, x, y) {
+    return { id: pm.id || newId('m'), x: x, y: y, text: String(pm.text || '').slice(0, 60), photos: pinPhotoList(pm.photos) };
+  }
+  function resizeImageFileToJpeg(file) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var fr = new FileReader();
+        fr.onerror = function () { reject(new Error('read')); };
+        fr.onload = function () {
+          var img = new Image();
+          img.onerror = function () { reject(new Error('decode')); };
+          img.onload = function () {
+            try {
+              var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+              if (!w || !h) { reject(new Error('size')); return; }
+              var sc = Math.min(1, PIN_PHOTO_MAX_SIDE / Math.max(w, h));
+              var tw = Math.max(1, Math.round(w * sc)), th = Math.max(1, Math.round(h * sc));
+              var cv = document.createElement('canvas'); cv.width = tw; cv.height = th;
+              var c2 = cv.getContext('2d');
+              if (!c2) { reject(new Error('ctx')); return; }
+              c2.fillStyle = '#FFFFFF'; c2.fillRect(0, 0, tw, th);
+              c2.drawImage(img, 0, 0, tw, th);
+              resolve(cv.toDataURL('image/jpeg', PIN_PHOTO_QUALITY));
+            } catch (e1) { reject(e1); }
+          };
+          img.src = String(fr.result);
+        };
+        fr.readAsDataURL(file);
+      } catch (e0) { reject(e0); }
+    });
+  }
+  function uploadPinPhotoToStorage(dataUrl) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var comma = String(dataUrl).indexOf(',');
+        var b64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+        var bin = atob(b64);
+        var arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        var blob = new Blob([arr], { type: 'image/jpeg' });
+        var name = 'pin-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1679616).toString(36) + Math.floor(Math.random() * 1679616).toString(36) + '.jpg';
+        rtFetchJSON(RT.url + '/storage/v1/object/' + PIN_PHOTO_BUCKET + '/' + name, {
+          method: 'POST', cache: 'no-store',
+          headers: { 'apikey': RT.key, 'Authorization': 'Bearer ' + RT.key, 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' },
+          body: blob
+        }).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          resolve(RT.url + '/storage/v1/object/public/' + PIN_PHOTO_BUCKET + '/' + name);
+        }).catch(reject);
+      } catch (e0) { reject(e0); }
+    });
+  }
+  function storageDeletePinPhoto(url) {
+    try {
+      var pre = RT.url + '/storage/v1/object/public/' + PIN_PHOTO_BUCKET + '/';
+      if (String(url).indexOf(pre) !== 0) return;
+      var path = String(url).slice(pre.length);
+      fetch(RT.url + '/storage/v1/object/' + PIN_PHOTO_BUCKET + '/' + path, {
+        method: 'DELETE', headers: { 'apikey': RT.key, 'Authorization': 'Bearer ' + RT.key }
+      }).catch(function () { });
+    } catch (e0) { }
+  }
+  function addPinPhotos(pinId, fileList) {
+    if (S.locked) { toastLocked(); return 0; }
+    var pin = pinById(pinId);
+    if (!pin) return 0;
+    if (!pin.photos) pin.photos = [];
+    var room = PIN_PHOTO_MAX - pin.photos.length;
+    var files = [];
+    for (var i = 0; i < fileList.length && files.length < room; i++) files.push(fileList[i]);
+    if (!files.length) { toast('사진은 최대 ' + PIN_PHOTO_MAX + '장까지 붙일 수 있어요'); return 0; }
+    var canUpload = !!(RT.room && RT.connected && !RT.viewOnly);
+    var idx = 0, okN = 0;
+    function next() {
+      if (idx >= files.length) {
+        if (okN) { savePins(); refreshNow(); toast('📸 현장 사진 ' + okN + '장을 붙였어요' + (canUpload ? '' : ' — 이 화면에 저장됨')); }
+        return;
+      }
+      var f = files[idx++];
+      if (!f) { next(); return; }
+      resizeImageFileToJpeg(f).then(function (dataUrl) {
+        var done = function (url) {
+          var p2 = pinById(pinId);
+          if (p2) { if (!p2.photos) p2.photos = []; if (p2.photos.length < PIN_PHOTO_MAX) { p2.photos.push(url); okN++; } }
+          next();
+        };
+        if (canUpload) uploadPinPhotoToStorage(dataUrl).then(done, function () { done(dataUrl); });
+        else done(dataUrl);
+      }, function () { next(); });
+    }
+    next();
+    return files.length;
+  }
+  function deletePinPhoto(pinId, index) {
+    if (S.locked) { toastLocked(); return false; }
+    var pin = pinById(pinId);
+    if (!pin || !pin.photos || index < 0 || index >= pin.photos.length) return false;
+    var url = pin.photos[index];
+    pin.photos.splice(index, 1);
+    if (typeof url === 'string' && url.indexOf(RT.url + '/storage/v1/object/public/' + PIN_PHOTO_BUCKET + '/') === 0) storageDeletePinPhoto(url);
+    savePins(); refreshNow();
+    toast('사진을 삭제했어요');
+    return true;
+  }
+  function openPinPhotoView(pinId, index) {
+    var pin = pinById(pinId); if (!pin) return false;
+    var list = pinPhotoList(pin.photos);
+    if (!(index >= 0 && index < list.length)) return false;
+    S.photoView = { pinId: pinId, index: index };
+    if (els.photoBigImg) els.photoBigImg.src = list[index];
+    if (els.photoBackdrop) els.photoBackdrop.hidden = false;
+    return true;
+  }
+  function closePinPhotoView() {
+    S.photoView = null;
+    if (els.photoBackdrop) els.photoBackdrop.hidden = true;
+    try { if (els.photoBigImg) els.photoBigImg.removeAttribute('src'); } catch (e0) { }
+  }
   function addPin(x, y, text) {
     if (S.locked) { toastLocked(); return null; }
     var step = S.snap ? 100 : 10;
     var px = clamp(Math.round(clamp(Number(x) || 0, 0, S.room.w) / step) * step, 0, S.room.w);
     var py = clamp(Math.round(clamp(Number(y) || 0, 0, S.room.h) / step) * step, 0, S.room.h);
-    var pin = { id: newId('m'), x: px, y: py, text: String(text || '').slice(0, 60) };
+    var pin = { id: newId('m'), x: px, y: py, text: String(text || '').slice(0, 60), photos: [] };
     if (!S.pins) S.pins = [];
     S.pins.push(pin);
     S.pinSel = pin.id; S.utilSel = null;
@@ -5455,7 +5650,7 @@
     var it = makeItem(t, spot.x, spot.y, 0, cond);
     S.items.push(it);
     saveItem(it); saveIndex();
-    S.sel = it.id;
+    S.sel = it.id; S.selIds = [it.id];
     if (S.view !== '2d') setView('2d'); else refreshNow();
     toast(c.name + ' 추가 — 끌어서 배치하세요');
     try {
@@ -5475,7 +5670,7 @@
     it.w = w; it.d = d;
     S.items.push(it);
     saveItem(it); saveIndex();
-    S.sel = it.id;
+    S.sel = it.id; S.selIds = [it.id];
     if (S.view !== '2d') setView('2d'); else refreshNow();
     toast(c.name + ' ' + w + '×' + d + 'mm 추가 — 끌어서 자리를 잡으세요');
     return it;
@@ -5501,7 +5696,7 @@
     n.x = nx; n.y = ny;
     S.items.push(n);
     saveItem(n); saveIndex();
-    S.sel = n.id;
+    S.sel = n.id; S.selIds = [n.id];
     refreshNow();
     toast(infoOf(it).name + ' 복사됨');
     return n;
@@ -5517,9 +5712,146 @@
     storedIds = storedIds.filter(function (x) { return x !== it.id; });
     saveIndex();
     if (S.sel === it.id) S.sel = null;
+    S.selIds = (S.selIds || []).filter(function (x) { return x !== it.id; });
+    if (!S.selIds.length && S.sel) S.selIds = [S.sel];
     refreshNow();
     toast(name + ' 삭제됨');
     return true;
+  }
+
+  /* ---------- 🪑 기물 다중 선택 · 줄맞춤 · 등간격 · 묶음 복사/삭제 ---------- */
+  function getSelIds() {
+    if (S.mode !== 'place') return [];
+    var out = [];
+    (S.selIds || []).forEach(function (id) { if (id && out.indexOf(id) < 0 && findItem(id)) out.push(id); });
+    if (!out.length && S.sel && findItem(S.sel)) out.push(S.sel);
+    return out;
+  }
+  function setMulti(on) {
+    S.multi = !!on;
+    if (!S.multi) S.selIds = S.sel ? [S.sel] : [];
+    if (els.btnMultiSel) els.btnMultiSel.setAttribute('aria-checked', S.multi ? 'true' : 'false');
+    if (S.multi) toast('☑️ 다중 선택 — 기물을 여러 개 눌러 고르세요');
+    refreshNow();
+  }
+  function toggleMultiSel(id) {
+    if (S.locked) { toastLocked(); return false; }
+    if (!findItem(id)) return false;
+    var arr = getSelIds();
+    var i = arr.indexOf(id);
+    if (i >= 0) arr.splice(i, 1); else arr.push(id);
+    S.selIds = arr;
+    S.sel = arr.length ? arr[arr.length - 1] : null;
+    refreshNow();
+    return true;
+  }
+  function updateAlignBar() {
+    var bar = els.alignBar;
+    if (!bar) return;
+    var ids = getSelIds();
+    var show = S.mode === 'place' && S.view === '2d' && ids.length >= 2 && !S.drawWall;
+    bar.hidden = !show;
+    if (!show) return;
+    if (els.alignCount) els.alignCount.textContent = ids.length + '개 선택';
+    var dist = ids.length >= 3;
+    if (els.btnDistH) els.btnDistH.hidden = !dist;
+    if (els.btnDistV) els.btnDistV.hidden = !dist;
+    bar.classList.toggle('locked', !!S.locked);
+  }
+  function alignSelected(mode) {
+    if (S.locked) { toastLocked(); return false; }
+    var ids = getSelIds(); if (ids.length < 2) { toast('기물 2개 이상을 선택하세요'); return false; }
+    var items = ids.map(findItem).filter(Boolean);
+    var rs = items.map(rectOf);
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    rs.forEach(function (r) {
+      if (r.x < minX) minX = r.x; if (r.x + r.w > maxX) maxX = r.x + r.w;
+      if (r.y < minY) minY = r.y; if (r.y + r.h > maxY) maxY = r.y + r.h;
+    });
+    var cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    items.forEach(function (it, k) {
+      var r = rs[k];
+      if (mode === 'left') it.x = Math.round(minX);
+      else if (mode === 'right') it.x = Math.round(maxX - r.w);
+      else if (mode === 'top') it.y = Math.round(minY);
+      else if (mode === 'bottom') it.y = Math.round(maxY - r.h);
+      else if (mode === 'hcenter') it.x = Math.round(cx - r.w / 2);
+      else if (mode === 'vcenter') it.y = Math.round(cy - r.h / 2);
+      saveItem(it);
+    });
+    refreshNow();
+    var label = { left: '⬅ 왼쪽 줄맞춤', right: '➡ 오른쪽 줄맞춤', top: '⬆ 위쪽 줄맞춤', bottom: '⬇ 아래쪽 줄맞춤', hcenter: '↔ 가로 중앙', vcenter: '↕ 세로 중앙' }[mode] || '정렬';
+    toast(label + ' — 기물 ' + items.length + '개');
+    return true;
+  }
+  function distributeSelected(axis) {
+    if (S.locked) { toastLocked(); return false; }
+    var ids = getSelIds();
+    if (ids.length < 3) { toast('등간격은 기물 3개 이상 선택해야 해요'); return false; }
+    var items = ids.map(findItem).filter(Boolean);
+    items.sort(function (a, b) {
+      var ra = rectOf(a), rb = rectOf(b);
+      return axis === 'h' ? (ra.x + ra.w / 2) - (rb.x + rb.w / 2) : (ra.y + ra.h / 2) - (rb.y + rb.h / 2);
+    });
+    var first = rectOf(items[0]), last = rectOf(items[items.length - 1]);
+    var startEdge = axis === 'h' ? (first.x + first.w) : (first.y + first.h);
+    var endEdge = axis === 'h' ? last.x : last.y;
+    var used = 0, midItems = [];
+    for (var i = 1; i < items.length - 1; i++) { var ri = rectOf(items[i]); used += axis === 'h' ? ri.w : ri.h; midItems.push(items[i]); }
+    var gap = (endEdge - startEdge - used) / (items.length - 1);
+    var cur = startEdge + gap;
+    midItems.forEach(function (it) {
+      var rj = rectOf(it);
+      if (axis === 'h') it.x = Math.round(cur); else it.y = Math.round(cur);
+      cur += (axis === 'h' ? rj.w : rj.h) + gap;
+      saveItem(it);
+    });
+    refreshNow();
+    toast((axis === 'h' ? '↔ 가로' : '↕ 세로') + ' 등간격 정렬 — 간격 ' + Math.round(gap) + 'mm');
+    return true;
+  }
+  function copySelectedGroup() {
+    if (S.locked) { toastLocked(); return 0; }
+    var ids = getSelIds(); if (ids.length < 2) { toast('기물 2개 이상을 선택하세요'); return 0; }
+    var items = ids.map(findItem).filter(Boolean);
+    if (!items.length) return 0;
+    var W = S.room.w, H = S.room.h;
+    var dx = 300, dy = 300, overflow = false;
+    items.forEach(function (it) { var f = foot(it); if (it.x + dx + f.w > W || it.y + dy + f.h > H) overflow = true; });
+    if (overflow) { dx = -300; dy = -300; }
+    var newIds = [];
+    items.forEach(function (it) {
+      var f = foot(it);
+      var n = JSON.parse(JSON.stringify(it));
+      n.id = newId();
+      n.x = clamp(Math.round(it.x + dx), 0, Math.max(0, W - f.w));
+      n.y = clamp(Math.round(it.y + dy), 0, Math.max(0, H - f.h));
+      S.items.push(n);
+      saveItem(n);
+      newIds.push(n.id);
+    });
+    saveIndex();
+    S.selIds = newIds;
+    S.sel = newIds[newIds.length - 1];
+    refreshNow();
+    toast('📋 묶음 복사 — ' + items.length + '개 기물을 (' + dx + ', ' + dy + ')mm 옮겨 복제했어요');
+    return newIds.length;
+  }
+  function deleteSelectedGroup() {
+    if (S.locked) { toastLocked(); return 0; }
+    var ids = getSelIds(); if (ids.length < 2) { toast('기물 2개 이상을 선택하세요'); return 0; }
+    var set = {}; ids.forEach(function (id) { set[id] = true; });
+    var n = 0;
+    S.items = S.items.filter(function (o) {
+      if (set[o.id]) { store.remove(K_ITEM + o.id); n++; return false; }
+      return true;
+    });
+    storedIds = storedIds.filter(function (x) { return !set[x]; });
+    saveIndex();
+    S.sel = null; S.selIds = [];
+    refreshNow();
+    toast('🗑 선택한 기물 ' + n + '개를 삭제했어요');
+    return n;
   }
 
   function setCond(id, cond) {
@@ -5599,7 +5931,7 @@
     if (S.locked) { toastLocked(); return; }
     S.items.forEach(function (it) { store.remove(K_ITEM + it.id); });
     S.items = [];
-    S.sel = null;
+    S.sel = null; S.selIds = [];
     storedIds = [];
     saveIndex();
     refreshNow();
@@ -5795,11 +6127,11 @@
       if (!pm) return;
       var px0 = Number(pm.x), py0 = Number(pm.y);
       if (!isFinite(px0) || !isFinite(py0)) return;
-      S.pins.push({ id: pm.id || newId('m'), x: px0, y: py0, text: String(pm.text || '').slice(0, 60) });
+      S.pins.push(pinFromRaw(pm, px0, py0));
     });
     S.pinSel = null;
     saveUtilities(); savePins();
-    S.sel = null; S.wallSel = null; S.utilSel = null; S.drawWall = null;
+    S.sel = null; S.selIds = []; S.wallSel = null; S.utilSel = null; S.drawWall = null;
     S.activeSaveId = id; S.activeSaveName = rec.name;
     renderPresets(); syncRoomInputs(); updateShelfBtn();
     refreshNow();
@@ -5874,6 +6206,180 @@
   function closeShelfSheet() {
     els.shelfBackdrop.hidden = true;
     S.shelfEditId = null;
+  }
+
+  /* ------------------------------------------------------------------
+   * 🔀 A안 vs B안 나란히 비교 — 저장함의 저장 도면 + 현재 작업 중 도면
+   *   · 저장 도면을 잠시 작업 상태에 얹어 기존 계산(analyze·zoneStats·quoteData·energyStats·issuesList)을 그대로 사용
+   *   · 2D 썸네일은 오프스크린 캔버스에 drawPlanCore(report) 로 렌더
+   * ------------------------------------------------------------------ */
+  function compareOptions() {
+    var opts = [{ key: 'current', name: '🖊 현재 작업 중 도면' + (S.activeSaveName ? ' (' + S.activeSaveName + ')' : '') }];
+    savedOrder.forEach(function (id) {
+      var r = savedMap[id];
+      if (r) opts.push({ key: 'saved:' + id, name: r.name + (r.savedAtText ? ' · ' + r.savedAtText : '') });
+    });
+    return opts;
+  }
+  function comparePlanOf(key) {
+    if (key === 'current') {
+      return { key: 'current', name: S.activeSaveName ? S.activeSaveName + ' (현재)' : '현재 작업 중 도면', room: S.room, items: S.items, utilities: S.utilities || [], pins: S.pins || [], savedId: null };
+    }
+    var id = String(key || '').replace(/^saved:/, '');
+    var rec = savedMap[id];
+    if (!rec) return null;
+    return { key: 'saved:' + id, name: rec.name, room: rec.room, items: rec.items || [], utilities: rec.utilities || [], pins: rec.pins || [], savedId: id };
+  }
+  function withPlanState(room, items, utils, pins, fn) {
+    var keep = {
+      room: S.room, items: S.items, utilities: S.utilities, pins: S.pins, analysis: S.analysis,
+      sel: S.sel, selIds: S.selIds, mode: S.mode, wallSel: S.wallSel, drawWall: S.drawWall,
+      utilSel: S.utilSel, pinSel: S.pinSel, tape: S.tape, zoneView: S.zoneView
+    };
+    var out = null;
+    try {
+      S.room = normalizeRoom(JSON.parse(JSON.stringify(room)));
+      S.items = [];
+      (items || []).forEach(function (it) {
+        if (!it || !defOf(it.t)) return;
+        S.items.push(normalizeItem(JSON.parse(JSON.stringify(it)), it.id || newId()));
+      });
+      S.utilities = JSON.parse(JSON.stringify(utils || []));
+      S.pins = JSON.parse(JSON.stringify(pins || []));
+      S.analysis = analyze(S.room, S.items);
+      S.sel = null; S.selIds = []; S.mode = 'place'; S.wallSel = null; S.drawWall = null;
+      S.utilSel = null; S.pinSel = null; S.tape = { on: false, a: null, b: null, hover: null }; S.zoneView = 'all';
+      out = fn();
+    } catch (e0) { out = null; }
+    S.room = keep.room; S.items = keep.items; S.utilities = keep.utilities; S.pins = keep.pins; S.analysis = keep.analysis;
+    S.sel = keep.sel; S.selIds = keep.selIds; S.mode = keep.mode; S.wallSel = keep.wallSel; S.drawWall = keep.drawWall;
+    S.utilSel = keep.utilSel; S.pinSel = keep.pinSel; S.tape = keep.tape; S.zoneView = keep.zoneView;
+    return out;
+  }
+  function planThumbDataUrl(pl) {
+    if (!pl || !pl.room) return '';
+    return withPlanState(pl.room, pl.items, pl.utilities, pl.pins, function () {
+      var TW = 560, TH = 380, sc2 = 2;
+      var cv = document.createElement('canvas');
+      cv.width = TW * sc2; cv.height = TH * sc2;
+      var c2 = cv.getContext('2d');
+      if (!c2) return '';
+      c2.scale(sc2, sc2);
+      var oldTheme = theme;
+      var oldPlan = { scale: plan.scale, ox: plan.ox, oy: plan.oy, vx: plan.vx, vy: plan.vy, cw: plan.cw, ch: plan.ch, baseScale: plan.baseScale, cx: plan.cx, cy: plan.cy, availW: plan.availW, availH: plan.availH, pl: plan.pl, pt: plan.pt };
+      try {
+        theme = REPORT_THEME;
+        c2.fillStyle = '#F6F7F9'; c2.fillRect(0, 0, TW, TH);
+        drawPlanCore(c2, TW, TH, { report: true });
+      } catch (e0) { }
+      theme = oldTheme;
+      plan.scale = oldPlan.scale; plan.ox = oldPlan.ox; plan.oy = oldPlan.oy; plan.vx = oldPlan.vx; plan.vy = oldPlan.vy;
+      plan.cw = oldPlan.cw; plan.ch = oldPlan.ch; plan.baseScale = oldPlan.baseScale; plan.cx = oldPlan.cx; plan.cy = oldPlan.cy;
+      plan.availW = oldPlan.availW; plan.availH = oldPlan.availH; plan.pl = oldPlan.pl; plan.pt = oldPlan.pt;
+      try { return cv.toDataURL('image/jpeg', 0.82); } catch (e1) { return ''; }
+    }) || '';
+  }
+  function compareMetrics(key) {
+    var pl = comparePlanOf(key);
+    if (!pl || !pl.room) return null;
+    var m = withPlanState(pl.room, pl.items, pl.utilities, pl.pins, function () {
+      var st = zoneStats(), es = energyStats(), q = quoteData(), A = S.analysis, iss = issuesList();
+      var poly = floorPoly(S.room);
+      var mm2 = polyArea(poly);
+      var kr = A.routes.kitchen, hr = A.routes.hall;
+      return {
+        pyeong: Math.round(mm2 / 1000000 / 3.3058 * 10) / 10,
+        m2: Math.round(mm2 / 100000) / 10,
+        seats: st.seats, tables: st.tables, items: st.all.count,
+        now: q.now, totalNew: q.totalNew, totalUsed: q.totalUsed,
+        kitchen: kr ? Math.round(kr.width) : null,
+        hall: hr ? Math.round(hr.width) : null,
+        kw: es.kw, overLimit: es.overLimit, warns: iss.length
+      };
+    });
+    if (!m) return null;
+    return { plan: pl, m: m, thumb: planThumbDataUrl(pl) };
+  }
+  function cmpDeltaFmt(kind, d) {
+    var sign = d > 0 ? '+' : (d < 0 ? '−' : '');
+    var ad = Math.abs(d);
+    if (kind === 'won') return d === 0 ? '0원' : sign + fmtNum(ad) + '원';
+    if (kind === 'pyeong') return d === 0 ? '0평' : sign + ad.toFixed(1) + '평';
+    if (kind === 'kw') return d === 0 ? '0 kW' : sign + ad.toFixed(1) + ' kW';
+    if (kind === 'mm') return d === 0 ? '0mm' : sign + fmtNum(ad) + 'mm';
+    return d === 0 ? '0' : sign + ad + ({ seats: '석', tables: '개', warns: '건' }[kind] || '');
+  }
+  function renderCompareTable(A2, B2) {
+    var a = A2.m, b = B2.m;
+    var defs = [
+      { label: '실사용 평수', kind: 'pyeong', val: function (m) { return '약 ' + m.pyeong.toFixed(1) + '평'; }, sub: function (m) { return m.m2.toFixed(1) + '㎡'; }, num: function (m) { return m.pyeong; }, d: function (x, y) { return Math.round((y - x) * 10) / 10; }, hi: 3, mid: 1 },
+      { label: '총 좌석 수', kind: 'seats', val: function (m) { return m.seats + '석'; }, num: function (m) { return m.seats; }, d: function (x, y) { return y - x; }, hi: 4, mid: 1 },
+      { label: '테이블 수', kind: 'tables', val: function (m) { return m.tables + '개'; }, num: function (m) { return m.tables; }, d: function (x, y) { return y - x; }, hi: 2, mid: 1 },
+      { label: '예상 견적 (총액)', kind: 'won', val: function (m) { return fmtWon(m.now); }, sub: function (m) { return '기물 ' + m.items + '개 · ' + (m.overLimit ? '⚠ 승압 확인' : '전력 정상'); }, num: function (m) { return m.now; }, d: function (x, y) { return y - x; }, hi: 500000, mid: 100000, strong: true },
+      { label: '예상 견적 — 신품 전체', kind: 'won', val: function (m) { return fmtWon(m.totalNew); }, num: function (m) { return m.totalNew; }, d: function (x, y) { return y - x; }, hi: 500000, mid: 100000 },
+      { label: '예상 견적 — 중고 전체', kind: 'won', val: function (m) { return fmtWon(m.totalUsed); }, num: function (m) { return m.totalUsed; }, d: function (x, y) { return y - x; }, hi: 500000, mid: 100000 },
+      { label: '주방 통로', kind: 'mm', val: function (m) { return m.kitchen == null ? '—' : (m.kitchen > 0 ? m.kitchen + 'mm' : '없음'); }, bad: function (m) { return m.kitchen == null || m.kitchen <= 0 || m.kitchen < AISLE_MIN; }, num: function (m) { return m.kitchen == null ? 0 : m.kitchen; }, d: function (x, y) { return y - x; }, hi: 200, mid: 100 },
+      { label: '홀 통로', kind: 'mm', val: function (m) { return m.hall == null ? '—' : (m.hall > 0 ? m.hall + 'mm' : '없음'); }, bad: function (m) { return m.hall != null && m.hall < HALL_AISLE_MIN; }, num: function (m) { return m.hall == null ? 0 : m.hall; }, d: function (x, y) { return y - x; }, hi: 200, mid: 100 },
+      { label: '총 전력 (kW)', kind: 'kw', val: function (m) { return m.kw.toFixed(1) + ' kW'; }, bad: function (m) { return m.overLimit; }, num: function (m) { return m.kw; }, d: function (x, y) { return Math.round((y - x) * 100) / 100; }, hi: 1.5, mid: 0.5 },
+      { label: '경고 수', kind: 'warns', val: function (m) { return m.warns + '건'; }, bad: function (m) { return m.warns > 0; }, num: function (m) { return m.warns; }, d: function (x, y) { return y - x; }, hi: 2, mid: 1 }
+    ];
+    var html = '<thead><tr><th>항목</th><th>A안</th><th>B안</th><th>차이 (B−A)</th></tr></thead><tbody>';
+    defs.forEach(function (df) {
+      var dv = df.d(df.num(a), df.num(b));
+      var absD = Math.abs(dv);
+      var cls = absD >= df.hi ? 'hi' : (absD >= df.mid ? 'mid' : '');
+      html += '<tr class="' + cls + '" data-cmprow="' + df.kind + '-' + df.label + '">';
+      html += '<td class="cmpLabel">' + escapeHtml(df.label) + '</td>';
+      html += '<td class="cmpVal' + (df.bad && df.bad(a) ? ' bad' : '') + '">' + escapeHtml(df.val(a)) + (df.sub ? '<small>' + escapeHtml(df.sub(a)) + '</small>' : '') + '</td>';
+      html += '<td class="cmpVal' + (df.bad && df.bad(b) ? ' bad' : '') + '">' + escapeHtml(df.val(b)) + (df.sub ? '<small>' + escapeHtml(df.sub(b)) + '</small>' : '') + '</td>';
+      html += '<td class="cmpDelta">' + escapeHtml(cmpDeltaFmt(df.kind, dv)) + (cls === 'hi' ? '<span class="cmpHiBadge">차이 큼</span>' : '') + '</td>';
+      html += '</tr>';
+    });
+    html += '</tbody>';
+    return html;
+  }
+  function openCompare(aKey, bKey) {
+    var A2 = compareMetrics(aKey), B2 = compareMetrics(bKey);
+    if (!A2 || !B2) { toast('비교할 도면을 불러오지 못했어요'); return false; }
+    var html = '';
+    [[A2, 'A안', 'saved:' + (A2.plan.savedId || ''), 'a'], [B2, 'B안', 'saved:' + (B2.plan.savedId || ''), 'b']].forEach(function (pair) {
+      var x = pair[0], tag = pair[1], loadKey = x.plan.key;
+      html += '<div class="cmpPlan cmpPlan-' + pair[3] + '">' +
+        '<div class="cmpPlanHead"><span class="cmpTag">' + tag + '</span><span class="cmpName">' + escapeHtml(x.plan.name) + '</span></div>' +
+        '<div class="cmpThumb">' + (x.thumb ? '<img src="' + x.thumb + '" alt="' + tag + ' 2D 도면">' : '<span class="cmpNoThumb">미리보기를 만들지 못했어요</span>') + '</div>' +
+        '<button class="btn small key" type="button" data-cmpload="' + escapeHtml(loadKey) + '">' + tag + ' 불러오기</button>' +
+        '</div>';
+    });
+    els.cmpPlans.innerHTML = html;
+    els.cmpTable.innerHTML = renderCompareTable(A2, B2);
+    if (els.cmpNote) {
+      var diffs = 0;
+      els.cmpTable.querySelectorAll('tr.hi').forEach(function (tr) { diffs++; });
+      els.cmpNote.textContent = diffs
+        ? '노란 줄(차이 큼 ' + diffs + '개 항목)은 A안과 B안의 차이가 큰 항목이에요. 「A안 불러오기 / B안 불러오기」로 바로 적용할 수 있어요.'
+        : 'A안과 B안의 차이가 크게 벌어진 항목은 없어요. 「A안 불러오기 / B안 불러오기」로 바로 적용할 수 있어요.';
+    }
+    els.compareBackdrop.hidden = false;
+    return true;
+  }
+  function closeCompare() {
+    if (els.compareBackdrop) els.compareBackdrop.hidden = true;
+  }
+  function openComparePicker() {
+    var opts = compareOptions();
+    if (opts.length < 2) { toast('비교할 저장 도면이 없어요 — 먼저 A안·B안을 저장해 주세요'); return false; }
+    var html = opts.map(function (o) { return '<option value="' + escapeHtml(o.key) + '">' + escapeHtml(o.name) + '</option>'; }).join('');
+    if (els.cmpSelA) els.cmpSelA.innerHTML = html;
+    if (els.cmpSelB) els.cmpSelB.innerHTML = html;
+    var savedKeys = opts.filter(function (o) { return o.key !== 'current'; }).map(function (o) { return o.key; });
+    if (els.cmpSelA) els.cmpSelA.value = savedKeys.length >= 2 ? savedKeys[savedKeys.length - 1] : (savedKeys[0] || 'current');
+    if (els.cmpSelB) els.cmpSelB.value = savedKeys[0] || 'current';
+    if (els.cmpSelA && els.cmpSelB && els.cmpSelA.value === els.cmpSelB.value) els.cmpSelB.value = 'current';
+    els.comparePickBackdrop.hidden = false;
+    return true;
+  }
+  function closeComparePicker() {
+    if (els.comparePickBackdrop) els.comparePickBackdrop.hidden = true;
   }
 
   // ------------------------------------------------------------------
@@ -6243,7 +6749,46 @@
     if (els.magnetToggle) els.magnetToggle.addEventListener('click', function () { setMagnet(!S.magnet); });
     if (els.btnPinMode) els.btnPinMode.addEventListener('click', function () { setPinMode(!S.pinMode); });
     if (els.btnTape) els.btnTape.addEventListener('click', function () { setTape(!(S.tape && S.tape.on)); });
+    // ---- ☑️ 다중 선택 · 정렬 바 · 📸 현장 사진 보기 · 🔀 A/B 비교
+    if (els.btnMultiSel) els.btnMultiSel.addEventListener('click', function () { setMulti(!S.multi); });
+    if (els.alignBar) els.alignBar.addEventListener('click', function (e) {
+      var t = e.target; if (!t || !t.closest) return;
+      var ab = t.closest('[data-align]');
+      if (ab) { alignSelected(ab.getAttribute('data-align')); return; }
+      var db = t.closest('[data-dist]');
+      if (db) { distributeSelected(db.getAttribute('data-dist')); return; }
+      if (t.closest('#btnGroupCopy')) { copySelectedGroup(); return; }
+      if (t.closest('#btnGroupDelete')) { deleteSelectedGroup(); return; }
+    });
+    if (els.photoBackdrop) els.photoBackdrop.addEventListener('click', function (e) { if (e.target === els.photoBackdrop) closePinPhotoView(); });
+    if (els.photoBigClose) els.photoBigClose.addEventListener('click', closePinPhotoView);
+    if (els.photoBigDel) els.photoBigDel.addEventListener('click', function () {
+      if (!S.photoView) return;
+      var pv = S.photoView; closePinPhotoView(); deletePinPhoto(pv.pinId, pv.index);
+    });
+    if (els.btnShelfCompare) els.btnShelfCompare.addEventListener('click', function () { openComparePicker(); });
+    if (els.comparePickClose) els.comparePickClose.addEventListener('click', closeComparePicker);
+    if (els.comparePickCancel) els.comparePickCancel.addEventListener('click', closeComparePicker);
+    if (els.comparePickBackdrop) els.comparePickBackdrop.addEventListener('click', function (e) { if (e.target === els.comparePickBackdrop) closeComparePicker(); });
+    if (els.comparePickGo) els.comparePickGo.addEventListener('click', function () {
+      var aKey = els.cmpSelA ? els.cmpSelA.value : 'current';
+      var bKey = els.cmpSelB ? els.cmpSelB.value : 'current';
+      closeComparePicker();
+      openCompare(aKey, bKey);
+    });
+    if (els.compareClose) els.compareClose.addEventListener('click', closeCompare);
+    if (els.compareBackdrop) els.compareBackdrop.addEventListener('click', function (e) { if (e.target === els.compareBackdrop) closeCompare(); });
+    if (els.cmpPlans) els.cmpPlans.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-cmpload]') : null;
+      if (!b) return;
+      var key = b.getAttribute('data-cmpload');
+      if (key === 'current') { closeCompare(); toast('지금 작업 중인 도면이에요'); return; }
+      var id = key.slice(6);
+      closeCompare(); closeShelfSheet();
+      if (loadSavedPlan(id)) closeCompare();
+    });
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && S.photoView) { closePinPhotoView(); return; }
       if (e.key === 'Escape' && S.tape && S.tape.on) { setTape(false); return; }
       if (!(e.ctrlKey || e.metaKey)) return;
       var tg = e.target;
@@ -6375,6 +6920,13 @@
         }
         var pdel = t.closest('[data-pinact="delete"]');
         if (pdel && S.pinSel) { deletePin(S.pinSel); return; }
+        var pph = t.closest('[data-pinphoto]');
+        if (pph && S.pinSel) {
+          var pact = pph.getAttribute('data-pinphoto');
+          if (pact === 'add') { var inpF = document.getElementById('pinPhotoInput'); if (inpF && !inpF.disabled) inpF.click(); }
+          else if (pact === 'view') openPinPhotoView(S.pinSel, Number(pph.getAttribute('data-idx')));
+          return;
+        }
         var psel = t.closest('[data-pinsel]');
         if (psel) { S.pinSel = psel.getAttribute('data-pinsel'); S.utilSel = null; refreshNow(); return; }
         var ptxt = t.closest('[data-pintext]');
@@ -6387,6 +6939,11 @@
     els.selBody.addEventListener('change', function (e) {
       var t = e.target;
       if (!t || !t.getAttribute) return;
+      if (t.id === 'pinPhotoInput' && t.files && t.files.length) {
+        if (S.pinSel) addPinPhotos(S.pinSel, t.files);
+        try { t.value = ''; } catch (eF) { }
+        return;
+      }
       var f = t.getAttribute('data-f');
       if (f) {
         var it = S.sel ? findItem(S.sel) : null;
@@ -6562,7 +7119,7 @@
       var row = t && t.closest ? t.closest('[data-id]') : null;
       if (!row) return;
       var id = row.getAttribute('data-id');
-      if (findItem(id)) { S.sel = id; }
+      if (findItem(id)) { S.sel = id; S.selIds = [id]; }
       if (S.view !== '2d') setView('2d'); else refreshNow();
     });
 
@@ -6654,21 +7211,26 @@
         return;
       }
 
-      if (!S.sel) return;
-      var it = findItem(S.sel);
+      var kIds = getSelIds();
+      if (!kIds.length) return;
+      var it = findItem(S.sel) || findItem(kIds[kIds.length - 1]);
       if (!it) return;
       var step = e.shiftKey ? 500 : (S.snap ? 100 : 50);
       var handled = true;
-      if (e.key === 'ArrowLeft') { it.x -= step; }
-      else if (e.key === 'ArrowRight') { it.x += step; }
-      else if (e.key === 'ArrowUp') { it.y -= step; }
-      else if (e.key === 'ArrowDown') { it.y += step; }
+      var dxK = 0, dyK = 0;
+      if (e.key === 'ArrowLeft') { dxK = -step; }
+      else if (e.key === 'ArrowRight') { dxK = step; }
+      else if (e.key === 'ArrowUp') { dyK = -step; }
+      else if (e.key === 'ArrowDown') { dyK = step; }
       else if (e.key === 'r' || e.key === 'R') { rotateSelected(); handled = true; }
-      else if (e.key === 'Delete') { deleteSelected(); handled = true; }
-      else if (e.key === 'Escape') { S.sel = null; refreshNow(); handled = true; }
+      else if (e.key === 'Delete') { if (kIds.length >= 2) deleteSelectedGroup(); else deleteSelected(); handled = true; }
+      else if (e.key === 'Escape') { S.sel = null; S.selIds = []; refreshNow(); handled = true; }
       else handled = false;
       if (handled) {
-        if (e.key.indexOf('Arrow') === 0) { saveItem(it); refreshNow(); }
+        if (dxK || dyK) {
+          kIds.forEach(function (kid) { var ki = findItem(kid); if (ki) { ki.x += dxK; ki.y += dyK; saveItem(ki); } });
+          refreshNow();
+        }
         e.preventDefault();
       }
     });
@@ -6856,6 +7418,14 @@
     magnetSnapItem: magnetSnapItem, setMagnet: setMagnet, setPinMode: setPinMode,
     addPin: addPin, updatePin: updatePin, deletePin: deletePin, pinById: pinById, pinLabel: pinLabel,
     // v5: 줄자
-    setTape: setTape, tapeSnapPoint: tapeSnapPoint
+    setTape: setTape, tapeSnapPoint: tapeSnapPoint,
+    // v6: 현장 사진 · 다중 선택 정렬 · A/B 비교
+    pinPhotoList: pinPhotoList, pinFromRaw: pinFromRaw, resizeImageFileToJpeg: resizeImageFileToJpeg,
+    uploadPinPhotoToStorage: uploadPinPhotoToStorage, addPinPhotos: addPinPhotos, deletePinPhoto: deletePinPhoto,
+    openPinPhotoView: openPinPhotoView, closePinPhotoView: closePinPhotoView,
+    getSelIds: getSelIds, setMulti: setMulti, toggleMultiSel: toggleMultiSel, updateAlignBar: updateAlignBar,
+    alignSelected: alignSelected, distributeSelected: distributeSelected, copySelectedGroup: copySelectedGroup, deleteSelectedGroup: deleteSelectedGroup,
+    compareOptions: compareOptions, comparePlanOf: comparePlanOf, compareMetrics: compareMetrics, openCompare: openCompare, closeCompare: closeCompare,
+    openComparePicker: openComparePicker, closeComparePicker: closeComparePicker, planThumbDataUrl: planThumbDataUrl
   };
 })();
