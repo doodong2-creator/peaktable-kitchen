@@ -180,7 +180,9 @@
     activeSaveId: null,
     activeSaveName: null,
     shelfEditId: null,
-    warnOpen: false
+    warnOpen: false,
+    locked: false,        // 도면 잠금 (보기·확대·이동만 허용)
+    shareMode: false      // 공유 링크(#s=...)로 연 상태 — localStorage를 덮어쓰지 않는다
   };
 
   // 저장함(매장별 도면 A/B안): ptk.saved.index + ptk.saved.<id>
@@ -210,7 +212,7 @@
       S.utilities.push({ id: u.id || newId('u'), type: utilTypeOf(u.type).id, x: x, y: y });
     });
   }
-  function saveUtilities() { store.set(K_UTIL, JSON.stringify(S.utilities)); }
+  function saveUtilities() { if (S.shareMode) return; store.set(K_UTIL, JSON.stringify(S.utilities)); }
   var idSeq = 1;
   function newId(prefix) {
     idSeq += 1;
@@ -739,13 +741,14 @@
     if (!S.utilities) S.utilities = [];
   }
 
-  function saveRoom() { store.set(K_ROOM, JSON.stringify(S.room)); }
-  function saveItem(it) { store.set(K_ITEM + it.id, JSON.stringify(it)); }
-  function saveIndex() { store.set(K_INDEX, JSON.stringify(S.items.map(function (i) { return i.id; }))); }
-  function saveSnap() { store.set(K_SNAP, S.snap ? '1' : '0'); }
+  function saveRoom() { if (S.shareMode) return; store.set(K_ROOM, JSON.stringify(S.room)); }
+  function saveItem(it) { if (S.shareMode) return; store.set(K_ITEM + it.id, JSON.stringify(it)); }
+  function saveIndex() { if (S.shareMode) return; store.set(K_INDEX, JSON.stringify(S.items.map(function (i) { return i.id; }))); }
+  function saveSnap() { if (S.shareMode) return; store.set(K_SNAP, S.snap ? '1' : '0'); }
 
   /* 현재 상태 전체를 저장(이전에 저장했던 아이템 키는 정리) */
   function persistAll() {
+    if (S.shareMode) return;
     var keep = {};
     S.items.forEach(function (it) { keep[it.id] = true; saveItem(it); });
     storedIds.forEach(function (id) { if (!keep[id]) store.remove(K_ITEM + id); });
@@ -1129,6 +1132,7 @@
       'zoneAll', 'zoneKitchen', 'zoneHall', 'zoneBar',
       'stage', 'wrap2d', 'wrap3d', 'planCanvas', 'view3d', 'floatBar', 'fbRotate', 'fbCopy', 'fbCond', 'fbCondText', 'fbDelete',
       'zoomBar', 'zoomOut', 'zoomPct', 'zoomIn', 'zoomFit', 'warnToggle', 'statusStrip',
+      'btnLock', 'lockNotice', 'shareNotice', 'btnShare', 'btnShareSave', 'btnShareUnlock', 'summaryTitle',
       'checkChips', 'warnList', 'selBody', 'presetList', 'roomW', 'roomH', 'roomMeta',
       'btnFloorSheet', 'btnResetLayout', 'btnClear', 'catSearch', 'catChips', 'catalogList', 'btnNewCustom',
       'quoteNow', 'quoteSub', 'btnAllNew', 'btnAllUsed', 'quoteTable', 'quoteTotal', 'btnCopyQuote',
@@ -3123,8 +3127,8 @@
 
   function updateSelPanel() {
     var body = els.selBody;
-    if (S.mode === 'wall') { renderWallPanel(body); return; }
-    if (S.mode === 'util') { renderUtilPanel(body); return; }
+    if (S.mode === 'wall') { renderWallPanel(body); lockSelBody(body); return; }
+    if (S.mode === 'util') { renderUtilPanel(body); lockSelBody(body); return; }
     var it = S.sel ? findItem(S.sel) : null;
     if (!it) {
       body.className = 'empty';
@@ -3189,6 +3193,7 @@
     html += '<button class="btn small" type="button" data-act="delete" style="color:var(--red)">삭제</button>';
     html += '</div>';
     body.innerHTML = html;
+    lockSelBody(body);
   }
 
   function updateQuote() {
@@ -3219,7 +3224,7 @@
   function updateFloatBar() {
     var bar = els.floatBar;
     var it = S.sel ? findItem(S.sel) : null;
-    if (S.mode !== 'place' || S.view !== '2d' || !it) { bar.hidden = true; return; }
+    if (S.mode !== 'place' || S.view !== '2d' || !it || S.locked) { bar.hidden = true; return; }
     var cv = els.planCanvas;
     var cw = cv.clientWidth, ch = cv.clientHeight;
     if (cw < 20) { bar.hidden = true; return; }
@@ -3265,7 +3270,7 @@
       if (q && hay.indexOf(q) < 0) return;
       var dims = c.w + '×' + c.d + '×' + c.h + ' mm';
       var tail = c.zone === 'obstacle' ? '실측 치수로 조정 · 견적 제외' : ((c.seats ? c.seats + '석 · ' : '') + c.power);
-      html += '<li><button class="catRow" type="button" data-cat="' + c.cat + '" data-id="' + c.id + '">' +
+      html += '<li><button class="catRow" type="button"' + (S.locked ? ' disabled' : '') + ' data-cat="' + c.cat + '" data-id="' + c.id + '">' +
         '<span class="catDot" aria-hidden="true"></span>' +
         '<span class="info"><span class="cname">' + escapeHtml(c.name) + (c.custom ? ' <span class="tag">제작</span>' : '') + '</span>' +
         '<span class="cmeta"><b class="cdims">' + escapeHtml(dims) + '</b> · ' + escapeHtml(tail) + '</span>' +
@@ -3615,6 +3620,19 @@
     }
     if (ptr2.size > 2) { e.preventDefault(); return; }
 
+    // ---- 도면 잠금 중: 기물/꼭짓점 선택은 읽기 전용, 드래그는 화면 이동(팬)만
+    if (S.locked) {
+      if (S.mode === 'place') {
+        var hitL = hitTest(p.x, p.y);
+        if (hitL) { if (S.sel !== hitL.id) { S.sel = hitL.id; refreshNow(); } }
+        else if (S.sel) { S.sel = null; refreshNow(); }
+      }
+      grab = { type: 'pan', startX: e.clientX, startY: e.clientY, cx: plan.cx, cy: plan.cy, moved: false, pid: e.pointerId, onTap: 'none' };
+      try { cv.setPointerCapture(e.pointerId); } catch (err) { }
+      e.preventDefault();
+      return;
+    }
+
     // ---- 벽·문 편집 모드
     if (S.mode === 'wall') {
       if (S.drawWall) {
@@ -3857,8 +3875,169 @@
     }
   }
 
+  // ------------------------------------------------------------------
+  // 도면 잠금(🔒) · 공유 링크(#s=...)
+  // ------------------------------------------------------------------
+  function toastLocked() { toast('도면 잠금 중 — 수정하려면 잠금을 해제하세요'); }
+
+  function setLocked(on) {
+    S.locked = !!on;
+    if (S.locked) {
+      S.wallSel = null; S.utilSel = null; S.drawWall = null;
+      if (S.mode !== 'place') S.mode = 'place';
+    }
+    updateLockUI();
+    refreshNow();
+  }
+  function updateLockUI() {
+    if (els.btnLock) {
+      els.btnLock.textContent = S.locked ? '🔒 잠금됨' : '🔓 수정 가능';
+      els.btnLock.setAttribute('aria-pressed', S.locked ? 'true' : 'false');
+      els.btnLock.title = S.locked ? '도면 잠금 중 — 눌러서 수정 가능으로 바꾸기' : '눌러서 도면 잠금';
+    }
+    if (els.lockNotice) els.lockNotice.hidden = !S.locked;
+    if (els.shareNotice) els.shareNotice.hidden = !S.shareMode;
+    if (els.roomW) els.roomW.disabled = !!S.locked;
+    if (els.roomH) els.roomH.disabled = !!S.locked;
+    if (els.btnFloorSheet) els.btnFloorSheet.disabled = !!S.locked;
+    if (els.btnClear) els.btnClear.disabled = !!S.locked;
+    if (els.btnNewCustom) els.btnNewCustom.disabled = !!S.locked;
+    if (els.modeWall) els.modeWall.disabled = !!S.locked;
+    if (els.modeUtil) els.modeUtil.disabled = !!S.locked;
+    try { document.body.classList.toggle('doc-locked', !!S.locked); } catch (e0) { }
+    renderCatalog();
+    if (els.catalogList) els.catalogList.classList.toggle('locked', !!S.locked);
+  }
+  function lockSelBody(body) {
+    if (!S.locked || !body) return;
+    var list = body.querySelectorAll('input, button, select, textarea');
+    for (var i = 0; i < list.length; i++) list[i].disabled = true;
+  }
+  function copyTextSilent(text) {
+    var ok = false;
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      try { ta.focus(); } catch (e0) { }
+      ta.select();
+      if (ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length);
+      try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+      document.body.removeChild(ta);
+    } catch (e3) { ok = false; }
+    return ok;
+  }
+  function b64urlEnc(u8) {
+    var str = '';
+    for (var i = 0; i < u8.length; i++) str += String.fromCharCode(u8[i]);
+    return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64urlDec(str) {
+    var t = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (t.length % 4) t += '=';
+    var bin = atob(t);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  var SHARE_BASE_FALLBACK = 'https://doodong2-creator.github.io/peaktable-kitchen/';
+  function shareBaseUrl() {
+    try {
+      if (/^https?:/.test(window.location.protocol)) return window.location.href.split('#')[0];
+    } catch (e) { }
+    return SHARE_BASE_FALLBACK;
+  }
+  /* 현재 도면(room·items·utilities)을 압축해 #s=... 링크로 만든다 (deflate + base64url) */
+  async function buildShareLink() {
+    var snap = currentSnapshot();
+    var payload = { v: 1, room: snap.room, items: snap.items, utilities: snap.utilities };
+    var json = JSON.stringify(payload);
+    var bytes = new TextEncoder().encode(json);
+    function finish(prefix, u8) { return shareBaseUrl() + '#s=' + prefix + '.' + b64urlEnc(u8); }
+    try {
+      if (typeof CompressionStream === 'function') {
+        var stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+        var buf = await new Response(stream).arrayBuffer();
+        return finish('d', new Uint8Array(buf));
+      }
+    } catch (e) { }
+    return finish('j', bytes);
+  }
+  async function decodeSharePayload(payload) {
+    try {
+      var p = String(payload || ''), prefix = 'd';
+      var dot = p.indexOf('.');
+      if (dot > 0) { prefix = p.slice(0, dot); p = p.slice(dot + 1); }
+      var bytes = b64urlDec(p);
+      if (prefix === 'd') {
+        if (typeof DecompressionStream !== 'function') return null;
+        var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+        var buf = await new Response(stream).arrayBuffer();
+        bytes = new Uint8Array(buf);
+      }
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (e2) { return null; }
+  }
+  /* 공유 링크의 도면을 메모리에만 복원 — localStorage는 건드리지 않고, 잠금 상태로 연다 */
+  async function applySharePayload(payload) {
+    var snap = await decodeSharePayload(payload);
+    if (!snap || !snap.room) { toast('공유 링크를 읽을 수 없어요'); return false; }
+    S.room = normalizeRoom(JSON.parse(JSON.stringify(snap.room)));
+    S.items = [];
+    (snap.items || []).forEach(function (it) {
+      if (!it || !defOf(it.t)) return;
+      S.items.push(normalizeItem(it, it.id || newId()));
+    });
+    S.utilities = [];
+    (snap.utilities || []).forEach(function (u) {
+      if (!u) return;
+      var x = Number(u.x), y = Number(u.y);
+      if (!isFinite(x) || !isFinite(y)) return;
+      S.utilities.push({ id: u.id || newId('u'), type: utilTypeOf(u.type).id, x: x, y: y });
+    });
+    S.shareMode = true;
+    S.locked = true;
+    S.sel = null; S.wallSel = null; S.utilSel = null; S.drawWall = null;
+    S.mode = 'place';
+    S.zoneView = 'all';
+    resetPlanView();
+    updateLockUI();
+    updateZoneButtons();
+    syncRoomInputs();
+    updateZoomUI();
+    refreshNow();
+    toast('공유된 도면을 열었어요 · 잠금 상태 (수정하려면 잠금 해제)');
+    return true;
+  }
+  function checkShareHash() {
+    var h = '';
+    try { h = String(window.location.hash || ''); } catch (e) { h = ''; }
+    var m = /[#&]s=([^&]+)/.exec(h);
+    if (!m) return false;
+    applySharePayload(m[1]);
+    return true;
+  }
+  async function sharePlan() {
+    var link = await buildShareLink();
+    var ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(link);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) ok = copyTextSilent(link);
+    if (ok) { toast('도면 공유 링크를 복사했어요 — 받은 사람은 잠긴 상태로 열려요'); return link; }
+    showSummarySheet(link, '도면 공유 링크');
+    toast('링크를 자동으로 복사하지 못했어요 — 길게 눌러 복사하세요');
+    return link;
+  }
+
   /* ---------- 벽·문 편집 동작 ---------- */
   function setMode(m) {
+    if (m !== 'place' && S.locked) { toastLocked(); return; }
+
     if (m !== 'wall' && m !== 'util') m = 'place';
     if (S.mode === m) return;
     S.mode = m;
@@ -3894,6 +4073,7 @@
     if (S.mode === 'wall') refreshNow();
   }
   function setVertexPos(index, x, y) {
+    if (S.locked) { toastLocked(); return false; }
     var room = S.room, poly = floorPoly(room);
     if (index < 0 || index >= poly.length) return false;
     var nx = Math.round(Number(x)), ny = Math.round(Number(y));
@@ -3923,6 +4103,7 @@
     return true;
   }
   function insertVertexAt(edgeIdx, t, pt) {
+    if (S.locked) { toastLocked(); return -1; }
     var room = S.room;
     if (!room.vertices || room.vertices.length < 3) return -1;
     var poly = floorPoly(room);
@@ -3940,6 +4121,7 @@
     return edgeIdx + 1;
   }
   function deleteVertexAt(index) {
+    if (S.locked) { toastLocked(); return false; }
     var room = S.room;
     if (!room.vertices || room.vertices.length <= 3) { toast('최소 3개 꼭짓점은 남아야 해요'); return false; }
     if (index < 0 || index >= room.vertices.length) return false;
@@ -3956,6 +4138,7 @@
 
   /* ---------- 선으로 새로 그리기 ---------- */
   function setDrawWall(on) {
+    if (on && S.locked) { toastLocked(); return; }
     if (on) {
       S.drawWall = { pts: [], hover: null };
       S.wallSel = null;
@@ -3977,6 +4160,7 @@
     refreshNow();
   }
   function closeDrawWall() {
+    if (S.locked) { toastLocked(); return false; }
     if (!S.drawWall) return false;
     var pts = S.drawWall.pts.slice();
     if (pts.length < 3) { toast('점을 3개 이상 찍어 주세요'); return false; }
@@ -4003,6 +4187,7 @@
 
   /* ---------- 출입문 · 배식구 ---------- */
   function addOpening(kind) {
+    if (S.locked) { toastLocked(); return null; }
     var room = S.room, poly = floorPoly(room);
     var n = poly.length;
     var bestI = 0, bestScore = -Infinity;
@@ -4038,6 +4223,7 @@
     return found;
   }
   function updateOpening(id, field, val) {
+    if (S.locked) { toastLocked(); return false; }
     var room = S.room, o = openingById(id);
     if (!o) return false;
     var poly = floorPoly(room), len = edgeLenOf(poly, o.edge);
@@ -4061,6 +4247,7 @@
     return true;
   }
   function deleteOpening(id) {
+    if (S.locked) { toastLocked(); return false; }
     var room = S.room;
     var before = room.openings.length;
     room.openings = room.openings.filter(function (o) { return o.id !== id; });
@@ -4077,6 +4264,7 @@
     renderUtilChips();
   }
   function updateUtility(id, field, val) {
+    if (S.locked) { toastLocked(); return false; }
     var u = null;
     (S.utilities || []).forEach(function (x) { if (x.id === id) u = x; });
     if (!u) return false;
@@ -4090,6 +4278,7 @@
     return true;
   }
   function deleteUtility(id) {
+    if (S.locked) { toastLocked(); return false; }
     var before = S.utilities.length;
     S.utilities = S.utilities.filter(function (u) { return u.id !== id; });
     if (S.utilities.length === before) return false;
@@ -4136,6 +4325,7 @@
   }
 
   function rotateSelected(id) {
+    if (S.locked) { toastLocked(); return; }
     var it = findItem(id || S.sel);
     if (!it) return;
     var W = S.room.w, H = S.room.h;
@@ -4183,6 +4373,7 @@
   }
 
   function addCatalogItem(t) {
+    if (S.locked) { toastLocked(); return null; }
     var c = defOf(t); if (!c) return null;
     var spot = findFreeSpot(c.w, c.d, Math.round((S.room.w - c.w) / 2 / 100) * 100, Math.round((S.room.h - c.d) / 2 / 100) * 100);
     var cond = (c.newPrice || 0) > 0 ? 'new' : ((c.usedPrice || 0) > 0 ? 'used' : 'new');
@@ -4200,6 +4391,7 @@
   }
 
   function addObstacle(kindId, wmm, dmm) {
+    if (S.locked) { toastLocked(); return null; }
     var c = defOf(kindId); if (!c) return null;
     var w = clamp(Math.round((Number(wmm) || 500) / 50) * 50, 100, 5000);
     var d = clamp(Math.round((Number(dmm) || 500) / 50) * 50, 100, 5000);
@@ -4215,6 +4407,7 @@
   }
 
   function copySelected(id) {
+    if (S.locked) { toastLocked(); return null; }
     var it = findItem(id || S.sel);
     if (!it) return null;
     var f = foot(it);
@@ -4240,6 +4433,7 @@
   }
 
   function deleteSelected(id) {
+    if (S.locked) { toastLocked(); return false; }
     var it = findItem(id || S.sel);
     if (!it) return false;
     var name = infoOf(it).name;
@@ -4254,6 +4448,7 @@
   }
 
   function setCond(id, cond) {
+    if (S.locked) { toastLocked(); return; }
     var it = findItem(id || S.sel);
     if (!it) return;
     var nc = cond === 'used' ? 'used' : 'new';
@@ -4265,6 +4460,7 @@
   }
 
   function setAllCond(cond) {
+    if (S.locked) { toastLocked(); return 0; }
     var nc = cond === 'used' ? 'used' : 'new';
     var changed = 0;
     S.items.forEach(function (it) {
@@ -4278,6 +4474,7 @@
   }
 
   function setRoomSize(w, h) {
+    if (S.locked) { toastLocked(); syncRoomInputs(); return; }
     w = clamp(Math.round((Number(w) || S.room.w) / 100) * 100, MIN_DIM, MAX_DIM);
     h = clamp(Math.round((Number(h) || S.room.h) / 100) * 100, MIN_DIM, MAX_DIM);
     var room = S.room;
@@ -4311,6 +4508,7 @@
   }
 
   function applyPresetAndSave(preset) {
+    if (S.locked) { toastLocked(); return; }
     applyPresetInMemory(preset);
     S.zoneView = 'all';
     resetPlanView();
@@ -4323,6 +4521,7 @@
   }
 
   function clearAllItems() {
+    if (S.locked) { toastLocked(); return; }
     S.items.forEach(function (it) { store.remove(K_ITEM + it.id); });
     S.items = [];
     S.sel = null;
@@ -4333,6 +4532,7 @@
   }
 
   function setCutKind(kind) {
+    if (S.locked) { toastLocked(); return; }
     var room = S.room, c = room.cut || {};
     var oldPoly = floorPoly(room);
     if (kind === 'none') room.cut = { kind: 'none' };
@@ -4348,6 +4548,7 @@
     renderShapeSheet(); renderPresets(); syncRoomInputs(); refreshNow();
   }
   function updateCutField(field, val) {
+    if (S.locked) { toastLocked(); return; }
     var room = S.room, c = room.cut; if (!c || c.kind === 'none') return;
     var v = Number(val); if (!isFinite(v)) { renderShapeSheet(); return; }
     var oldPoly = floorPoly(room);
@@ -4363,6 +4564,7 @@
   }
 
   function applyItemField(it, f, raw) {
+    if (S.locked) { toastLocked(); updateSelPanel(); return; }
     var inf = infoOf(it); if (!inf) return;
     if (f === 'x' || f === 'y') {
       var v = Math.round(Number(raw));
@@ -4387,6 +4589,7 @@
   }
 
   function submitCustom() {
+    if (S.locked) { toastLocked(); return null; }
     var name = String(els.cfName.value || '').trim().slice(0, 30);
     var z = S.cf.zone === 'hall' ? 'hall' : 'kitchen';
     var cats = z === 'hall' ? ['seating', 'hallop'] : ['heat', 'cold', 'wash'];
@@ -4409,7 +4612,8 @@
     return def;
   }
 
-  function showSummarySheet(text) {
+  function showSummarySheet(text, title) {
+    if (els.summaryTitle) els.summaryTitle.textContent = title || '견적 요약';
     els.summaryText.value = text;
     els.summaryBackdrop.hidden = false;
   }
@@ -4916,6 +5120,11 @@
     if (els.zoomPct) els.zoomPct.addEventListener('click', function () { zoomPlanTo(1); });
     if (els.zoomFit) els.zoomFit.addEventListener('click', fitPlanAll);
     if (els.warnToggle) els.warnToggle.addEventListener('click', function () { toggleWarnList(); });
+    if (els.btnLock) els.btnLock.addEventListener('click', function () { setLocked(!S.locked); if (!S.locked) toast('잠금 해제 — 이제 도면을 수정할 수 있어요'); });
+    if (els.btnShare) els.btnShare.addEventListener('click', function () { sharePlan(); });
+    if (els.btnShareSave) els.btnShareSave.addEventListener('click', function () { openShelfSheet(); try { els.shelfName.focus(); } catch (e0) { } });
+    if (els.btnShareUnlock) els.btnShareUnlock.addEventListener('click', function () { setLocked(false); toast('잠금 해제 — 이제 도면을 수정할 수 있어요'); });
+    window.addEventListener('hashchange', function () { checkShareHash(); });
 
     els.tab2d.addEventListener('click', function () { setView('2d'); });
     els.tab3d.addEventListener('click', function () { setView('3d'); });
@@ -5253,6 +5462,7 @@
       var tg = e.target;
       var tag = tg && tg.tagName ? tg.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || (tg && tg.isContentEditable)) return;
+      if (S.locked) return;
       if (S.view !== '2d') return;
 
       if (S.mode === 'wall') {
@@ -5382,7 +5592,9 @@
     els.tools2d.hidden = is3;
     els.tools3d.hidden = !is3;
 
+    updateLockUI();
     refreshNow();
+    checkShareHash();
     setTimeout(function () { if (S.view === '2d') drawPlan(); else draw3D(); updateFloatBar(); }, 60);
   }
 
@@ -5477,6 +5689,14 @@
     savedMap: function () { return savedMap; },
     loadUtilities: loadUtilities,
     saveUtilities: saveUtilities,
-    saveRoom: saveRoom
+    saveRoom: saveRoom,
+    // v4: 잠금 · 공유 링크
+    setLocked: setLocked,
+    isLocked: function () { return !!S.locked; },
+    buildShareLink: buildShareLink,
+    sharePlan: sharePlan,
+    applySharePayload: applySharePayload,
+    checkShareHash: checkShareHash,
+    updateLockUI: updateLockUI
   };
 })();

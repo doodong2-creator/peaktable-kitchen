@@ -55,6 +55,7 @@
           <button class="seg" id="zoneHall" role="tab" aria-selected="false">홀</button>
         </div>
         <span class="spacer"></span>
+        <button class="lockBtn" id="btnLock" type="button" aria-pressed="false">🔓 수정 가능</button>
         <div class="viewtools" id="tools2d">
           <button class="switch" id="snapToggle" type="button" role="switch" aria-checked="true">
             <span class="track" aria-hidden="true"></span>스냅 100
@@ -70,6 +71,13 @@
           </button>
         </div>
       </div>
+
+      <div class="shareNotice" id="shareNotice" hidden>
+        <span><b>공유 링크로 연 도면</b> · 잠금 상태예요. 내 저장함에 저장하거나 잠금을 풀어 수정해 볼 수 있어요.</span>
+        <button class="btn small key" id="btnShareSave" type="button">내 저장함에 저장</button>
+        <button class="btn small" id="btnShareUnlock" type="button">🔓 잠금 해제</button>
+      </div>
+      <p class="lockNotice" id="lockNotice" hidden>🔒 도면 잠금 중 — 수정하려면 🔓 수정 가능을 누르세요. 확대·이동·3D 보기·PNG 저장·견적 확인은 그대로 됩니다.</p>
 
       <div class="modeTools" id="wallBar" hidden>
         <button class="btn small" id="btnDrawWall" type="button" aria-pressed="false">새로 그리기</button>
@@ -108,6 +116,7 @@
         <button class="zbtn zpct" id="zoomPct" type="button" aria-label="배율 100%로 되돌리기">100%</button>
         <button class="zbtn" id="zoomIn" type="button" aria-label="확대">+</button>
         <button class="zbtn" id="zoomFit" type="button" aria-label="도면 전체 맞춤">전체 맞춤</button>
+        <button class="zbtn zshare" id="btnShare" type="button" aria-label="도면 공유 링크 복사">🔗 공유 링크</button>
         <span class="zhint">휠·핀치 확대 · 빈 곳 드래그 이동</span>
       </div>
 

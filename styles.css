@@ -537,3 +537,34 @@ input::placeholder { color: var(--quiet); opacity: 1; }
 .dimRow3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .sBtns.single { grid-template-columns: 1fr; }
 .sheet .hint { line-height: 1.45; }
+
+/* ---------- 도면 잠금 · 공유 링크 ---------- */
+.lockBtn {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 11px;
+  border: 0; border-radius: 999px; background: var(--fill); color: var(--text);
+  font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  transition: transform 120ms ease-out;
+}
+.lockBtn:active { transform: scale(0.96); }
+.lockBtn[aria-pressed="true"] { background: var(--red-bg); color: var(--red); }
+.lockNotice {
+  margin: 0; padding: 8px 10px; border-radius: 12px; background: var(--amber-bg); color: var(--amber);
+  font-size: 12px; font-weight: 700; line-height: 1.4;
+}
+.lockNotice[hidden] { display: none; }
+.shareNotice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px;
+  background: var(--green-bg); color: var(--green); font-size: 12px; font-weight: 700; line-height: 1.4;
+}
+.shareNotice[hidden] { display: none; }
+.shareNotice span { flex: 1 1 160px; min-width: 0; }
+.shareNotice .btn.small { min-height: 34px; padding: 0 10px; font-size: 12px; border-radius: 10px; }
+.zbtn.zshare { font-size: 12.5px; padding: 0 11px; }
+.catalogList.locked .catRow { opacity: .55; cursor: default; }
+.doc-locked .selCard input:disabled, .doc-locked .selCard button:disabled { opacity: .55; }
+@media (max-width: 520px) {
+  .lockNotice, .shareNotice { font-size: 11px; padding: 6px 8px; border-radius: 10px; }
+  .shareNotice .btn.small { min-height: 30px; padding: 0 8px; font-size: 11px; }
+  .lockBtn { min-height: 34px; padding: 0 9px; font-size: 12px; }
+  .zbtn.zshare { padding: 0 9px; font-size: 12px; }
+}
