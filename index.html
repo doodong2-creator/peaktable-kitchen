@@ -56,9 +56,15 @@
         </div>
         <span class="spacer"></span>
         <button class="lockBtn" id="btnLock" type="button" aria-pressed="false">🔓 수정 가능</button>
+        <span class="wsep undoWrap" aria-hidden="true"></span>
+        <button class="lockBtn undoBtn" id="btnUndo" type="button" aria-label="되돌리기" title="되돌리기 (Ctrl+Z)" disabled>↩<span class="ubTxt"> 되돌리기</span></button>
+        <button class="lockBtn undoBtn" id="btnRedo" type="button" aria-label="다시 실행" title="다시 실행 (Ctrl+Shift+Z)" disabled>↪<span class="ubTxt"> 다시 실행</span></button>
         <div class="viewtools" id="tools2d">
           <button class="switch" id="snapToggle" type="button" role="switch" aria-checked="true">
             <span class="track" aria-hidden="true"></span>스냅 100
+          </button>
+          <button class="switch" id="magnetToggle" type="button" role="switch" aria-checked="true" title="기물을 벽 가까이 끌면 벽에 딱 붙여 줍니다">
+            <span class="track" aria-hidden="true"></span>🧲 벽 자석
           </button>
         </div>
         <div class="viewtools" id="tools3d" hidden>
@@ -78,11 +84,22 @@
         <button class="btn small" id="btnShareUnlock" type="button">🔓 잠금 해제</button>
       </div>
       <p class="lockNotice" id="lockNotice" hidden>🔒 도면 잠금 중 — 수정하려면 🔓 수정 가능을 누르세요. 확대·이동·3D 보기·PNG 저장·견적 확인은 그대로 됩니다.</p>
+      <div class="collabBar" id="collabBar" hidden>
+        <span class="cDot" id="collabDot" aria-hidden="true"></span>
+        <span class="cText" id="collabStatus">실시간 협업</span>
+        <span class="spacer"></span>
+        <button class="btn small key" id="btnCollabCopy" type="button">🔗 협업 링크 복사</button>
+        <button class="btn small" id="btnCollabView" type="button">👁 보기 전용 링크</button>
+        <button class="btn small" id="btnCollabLeave" type="button">나가기</button>
+      </div>
 
       <div class="modeTools" id="wallBar" hidden>
-        <button class="btn small" id="btnDrawWall" type="button" aria-pressed="false">새로 그리기</button>
+        <button class="btn small key" id="btnDrawWall" type="button" aria-pressed="false">새로 그리기</button>
         <button class="btn small" id="btnDrawUndo" type="button" disabled>점 빼기</button>
         <button class="btn small" id="btnDrawClear" type="button" disabled>지우기</button>
+        <span class="wsep" aria-hidden="true"></span>
+        <button class="btn small danger" id="btnDelSel" type="button" disabled>🗑 선택 삭제</button>
+        <button class="btn small danger" id="btnWallReset" type="button">🧹 전체 삭제</button>
         <button class="switch" id="freeAngleToggle" type="button" role="switch" aria-checked="false">
           <span class="track" aria-hidden="true"></span>자유 각도
         </button>
@@ -93,7 +110,10 @@
 
       <div class="modeTools" id="utilBar" hidden>
         <div class="chips" id="utilTypeChips" role="group" aria-label="설비 포인트 종류"></div>
-        <p class="hint" id="utilHint">종류를 고르고 도면을 누르면 그 자리에 포인트가 찍혀요. 끌어서 옮기고, 눌러서 종류를 바꿀 수 있어요.</p>
+        <button class="switch pinSwitch" id="btnPinMode" type="button" role="switch" aria-checked="false" title="도면을 눌러 현장 메모 핀 꽂기">
+          <span class="track" aria-hidden="true"></span>📍 현장 메모
+        </button>
+        <p class="hint" id="utilHint">종류를 고르고 도면을 누르면 그 자리에 포인트가 찍혀요. 끌어서 옮기고, 눌러서 종류를 바꿀 수 있어요. 「📍 현장 메모」를 켜고 도면을 누르면 메모 핀을 꽂아요.</p>
       </div>
 
       <div class="stage" id="stage">
@@ -117,6 +137,8 @@
         <button class="zbtn" id="zoomIn" type="button" aria-label="확대">+</button>
         <button class="zbtn" id="zoomFit" type="button" aria-label="도면 전체 맞춤">전체 맞춤</button>
         <button class="zbtn zshare" id="btnShare" type="button" aria-label="도면 공유 링크 복사">🔗 공유 링크</button>
+        <button class="zbtn zcollab" id="btnCollab" type="button" aria-label="실시간 협업 방 열기">🤝 실시간 협업</button>
+        <button class="zbtn ztape" id="btnTape" type="button" aria-pressed="false" aria-label="줄자 — 두 점 사이 거리 재기">📐 줄자</button>
         <span class="zhint">휠·핀치 확대 · 빈 곳 드래그 이동</span>
       </div>
 
@@ -295,6 +317,40 @@
     <div class="sBtns">
       <button class="btn" id="cfCancel" type="button">취소</button>
       <button class="btn key" id="cfSubmit" type="button">만들어서 배치</button>
+    </div>
+  </div>
+</div>
+
+<!-- 실시간 협업 방 (Supabase Realtime · 무료) -->
+<div class="sheetBackdrop" id="collabBackdrop" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="collabTitle">
+    <div class="sheetHead">
+      <p class="sMsg" id="collabTitle">실시간 협업 방</p>
+      <button class="btn ghost small" id="collabClose" type="button">닫기</button>
+    </div>
+    <p class="hint">방 코드를 정하고 <b>이 방으로 협업 시작</b>을 누르면, 같은 코드의 링크를 연 사람 모두가 <b>같은 도면을 실시간으로</b> 함께 고쳐요. 처음 여는 방이면 지금 도면이 그 방에 올라가요.</p>
+    <label class="fField"><span>방 코드 (매장 코드 · 영문/숫자/한글, 최대 30자)</span>
+      <input id="collabCodeInput" type="text" placeholder="예: gangnam1" maxlength="30" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="hint" id="collabSheetMsg"></p>
+    <div class="sBtns">
+      <button class="btn" id="collabRandom" type="button">추천 코드 넣기</button>
+      <button class="btn key" id="collabStart" type="button">🤝 이 방으로 협업 시작</button>
+    </div>
+  </div>
+</div>
+
+<!-- 벽·도면 전체 삭제 -->
+<div class="sheetBackdrop" id="wallResetBackdrop" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wallResetTitle">
+    <div>
+      <p class="sMsg" id="wallResetTitle">전체 삭제</p>
+      <p class="sSub" id="wallResetSub">어디까지 지울까요? 되돌리기는 없어요.</p>
+    </div>
+    <div class="sBtns single">
+      <button class="btn" id="wallResetWalls" type="button">벽만 기본 사각형(8,000×6,500)으로 되돌리기</button>
+      <button class="btn danger" id="wallResetAll" type="button">기물·벽·유틸 전부 비우기</button>
+      <button class="btn key" id="wallResetCancel" type="button">취소</button>
     </div>
   </div>
 </div>

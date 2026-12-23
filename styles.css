@@ -568,3 +568,61 @@ input::placeholder { color: var(--quiet); opacity: 1; }
   .lockBtn { min-height: 34px; padding: 0 9px; font-size: 12px; }
   .zbtn.zshare { padding: 0 9px; font-size: 12px; }
 }
+
+/* ---------- 실시간 협업 (Supabase Realtime · 무료) ---------- */
+.zbtn.zcollab { font-size: 12.5px; padding: 0 11px; }
+.collabBar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px;
+  background: var(--fill); color: var(--text); font-size: 12px; font-weight: 700; line-height: 1.4;
+  border: 1px solid var(--line);
+}
+.collabBar[hidden] { display: none; }
+.collabBar .cDot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
+.collabBar .cText { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.collabBar .cText b { font-weight: 800; }
+.collabBar.on { background: var(--green-bg); color: var(--green); border-color: transparent; }
+.collabBar.on .cDot { background: var(--green); box-shadow: 0 0 0 3px rgb(20 107 58 / .16); }
+.collabBar.warn { background: var(--amber-bg); color: var(--amber); border-color: transparent; }
+.collabBar.warn .cDot { background: var(--amber); }
+.collabBar.err { background: var(--red-bg); color: var(--red); border-color: transparent; }
+.collabBar.err .cDot { background: var(--red); }
+.collabBar .btn.small { min-height: 34px; padding: 0 10px; font-size: 12px; border-radius: 10px; }
+@media (max-width: 520px) {
+  .zbtn.zcollab { padding: 0 9px; font-size: 12px; }
+  .collabBar { font-size: 11px; padding: 6px 8px; border-radius: 10px; }
+  .collabBar .btn.small { min-height: 30px; padding: 0 8px; font-size: 11px; }
+}
+
+/* ---------- 벽·문 편집 도구 · 인스펙터 ---------- */
+.modeTools .wsep { width: 1px; height: 22px; background: var(--line); margin: 0 1px; flex: none; }
+.btn.danger { color: var(--red); }
+.btn.key.danger { background: var(--red); color: #fff; }
+.vertexTopRow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.vertexTopRow .btn.small { min-height: 38px; padding: 0 10px; font-size: 12.5px; border-radius: 10px; }
+.edgeLenRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.edgeLenRow label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--quiet); min-width: 0; }
+.edgeLenRow input { min-height: 40px; font-size: 13.5px; }
+.edgeLenTitle { font-size: 12px; font-weight: 700; color: var(--quiet); margin-top: 10px; }
+@media (max-width: 520px) {
+  body.mode-wall #wrap2d { height: clamp(220px, 34vh, 420px); }
+  .selCard.vertexCard { padding: 10px 12px; }
+  .selCard.vertexCard .selName { font-size: 15px; }
+  .selCard.vertexCard .selMeta { font-size: 11.5px; }
+  .selCard.vertexCard .fieldGrid { margin-top: 6px; gap: 6px; }
+  .selCard.vertexCard .fieldGrid input { min-height: 40px; font-size: 13.5px; }
+  .selCard.vertexCard .edgeLenRow input { min-height: 40px; }
+  .selCard.vertexCard .hint { font-size: 11px; margin-top: 6px; }
+  .selCard.vertexCard .vertexTopRow { margin-top: 6px; }
+}
+
+/* ---------- 되돌리기·다시 실행 / 벽 자석 / 현장 메모 핀 ---------- */
+.lockBtn.undoBtn { padding: 0 10px; font-weight: 800; }
+.lockBtn.undoBtn:disabled { opacity: .38; cursor: default; }
+.lockBtn.undoBtn:disabled:active { transform: none; }
+.undoWrap { height: 20px; }
+.switch.pinSwitch { margin-left: 2px; }
+@media (max-width: 520px) {
+  .lockBtn.undoBtn { padding: 0 9px; }
+  .lockBtn.undoBtn .ubTxt { display: none; }
+  .undoWrap { display: none; }
+}
