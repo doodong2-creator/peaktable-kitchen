@@ -44,15 +44,20 @@
         <button class="modeTab" id="modeUtil" type="button" role="tab" aria-selected="false">가스·물·전기</button>
       </div>
 
-      <div class="viewbar">
+      <div class="viewbar compact">
         <div class="segmented" role="tablist" aria-label="보기 전환">
           <button class="seg" id="tab2d" role="tab" aria-selected="true" aria-controls="wrap2d">2D 도면</button>
           <button class="seg" id="tab3d" role="tab" aria-selected="false" aria-controls="wrap3d">3D 보기</button>
         </div>
+        <div class="segmented" id="zoneBar" role="tablist" aria-label="구역 보기">
+          <button class="seg" id="zoneAll" role="tab" aria-selected="true">전체</button>
+          <button class="seg" id="zoneKitchen" role="tab" aria-selected="false">주방</button>
+          <button class="seg" id="zoneHall" role="tab" aria-selected="false">홀</button>
+        </div>
         <span class="spacer"></span>
         <div class="viewtools" id="tools2d">
           <button class="switch" id="snapToggle" type="button" role="switch" aria-checked="true">
-            <span class="track" aria-hidden="true"></span>100mm 스냅
+            <span class="track" aria-hidden="true"></span>스냅 100
           </button>
         </div>
         <div class="viewtools" id="tools3d" hidden>
@@ -66,18 +71,10 @@
         </div>
       </div>
 
-      <div class="viewbar second" id="zoneBar">
-        <div class="segmented" role="tablist" aria-label="구역 보기">
-          <button class="seg" id="zoneAll" role="tab" aria-selected="true">전체</button>
-          <button class="seg" id="zoneKitchen" role="tab" aria-selected="false">주방만</button>
-          <button class="seg" id="zoneHall" role="tab" aria-selected="false">홀만</button>
-        </div>
-      </div>
-
       <div class="modeTools" id="wallBar" hidden>
-        <button class="btn small" id="btnDrawWall" type="button" aria-pressed="false">선으로 새로 그리기</button>
-        <button class="btn small" id="btnDrawUndo" type="button" disabled>마지막 점 빼기</button>
-        <button class="btn small" id="btnDrawClear" type="button" disabled>모두 지우기</button>
+        <button class="btn small" id="btnDrawWall" type="button" aria-pressed="false">새로 그리기</button>
+        <button class="btn small" id="btnDrawUndo" type="button" disabled>점 빼기</button>
+        <button class="btn small" id="btnDrawClear" type="button" disabled>지우기</button>
         <button class="switch" id="freeAngleToggle" type="button" role="switch" aria-checked="false">
           <span class="track" aria-hidden="true"></span>자유 각도
         </button>
@@ -106,11 +103,20 @@
         </div>
       </div>
 
-      <div class="checks" aria-live="polite">
+      <div class="zoombar" id="zoomBar" hidden role="toolbar" aria-label="2D 도면 확대·축소">
+        <button class="zbtn" id="zoomOut" type="button" aria-label="축소">−</button>
+        <button class="zbtn zpct" id="zoomPct" type="button" aria-label="배율 100%로 되돌리기">100%</button>
+        <button class="zbtn" id="zoomIn" type="button" aria-label="확대">+</button>
+        <button class="zbtn" id="zoomFit" type="button" aria-label="도면 전체 맞춤">전체 맞춤</button>
+        <span class="zhint">휠·핀치 확대 · 빈 곳 드래그 이동</span>
+      </div>
+
+      <div class="statusStrip" id="statusStrip" aria-live="polite">
         <div class="checkRow" id="checkChips"></div>
         <div class="checkRow" id="energyChips"></div>
-        <ul class="warnList" id="warnList"></ul>
+        <button class="warnToggle" id="warnToggle" type="button" aria-expanded="false" hidden></button>
       </div>
+      <ul class="warnList" id="warnList" hidden></ul>
     </div>
 
     <div class="card selCard" id="selCard" aria-live="polite">
@@ -124,16 +130,14 @@
 
     <div class="card roomCard">
       <h2>매장 실측</h2>
-      <div class="presetList" id="presetList" role="group" aria-label="매장 프리셋"></div>
       <div class="sizeRow">
-        <label for="roomW">전체 가로 (mm)<input id="roomW" type="number" inputmode="numeric" step="100" min="1500" max="12000" value="8000"></label>
-        <label for="roomH">전체 세로 (mm)<input id="roomH" type="number" inputmode="numeric" step="100" min="1500" max="12000" value="6500"></label>
+        <label for="roomW">전체 가로 (mm)<input id="roomW" type="number" inputmode="numeric" step="100" min="1500" max="30000" value="8000"></label>
+        <label for="roomH">전체 세로 (mm)<input id="roomH" type="number" inputmode="numeric" step="100" min="1500" max="30000" value="6500"></label>
       </div>
       <p class="roomMeta" id="roomMeta"></p>
       <div class="roomActions">
         <button class="btn small" id="btnFloorSheet" type="button">외곽·기둥 실측</button>
         <button class="btn small" id="btnShelf" type="button">저장함</button>
-        <button class="btn small" id="btnResetLayout" type="button">표준 배치</button>
         <button class="btn small" id="btnClear" type="button">모두 비우기</button>
       </div>
     </div>
@@ -156,12 +160,10 @@
   <!-- ============ RIGHT: 견적 ============ -->
   <section class="col right" aria-label="실시간 견적">
     <div class="card quoteCard">
-      <p class="qLabel">전체 합계 (현재 구성 예상 견적)</p>
+      <p class="qLabel">현재 구성 예상 견적</p>
       <p class="big" id="quoteNow">0<span class="unit">원</span></p>
       <p class="qSub" id="quoteSub">신품 전체 0원 · 중고 전체 0원</p>
-      <p class="qSave" id="quoteSave">신품 대비 0원 절약</p>
 
-      <div class="zoneTable" id="quoteZones"></div>
       <div class="energyBox" id="energyBox" aria-live="polite"></div>
 
       <div class="qToggle">
@@ -171,7 +173,6 @@
 
       <div class="qTable" id="quoteTable"></div>
       <div class="qTotalRow" id="quoteTotalRow"><span>전체 합계</span><b id="quoteTotal">0원</b></div>
-      <p class="qNote" id="quoteNote">신품 단가: 한미에프앤씨 구의점 견적 반영 항목 포함 · VAT 별도 · 설치·운반 250,000원·국산 수전 60,000원 별도 옵션</p>
 
       <div class="qActions">
         <button class="btn key full" id="btnSavePng" type="button">
@@ -180,9 +181,6 @@
         <button class="btn full" id="btnCopyQuote" type="button">
           <svg class="glyph" aria-hidden="true" width="18" height="18"><use href="#glyph-share"></use></svg>견적 요약 복사
         </button>
-        <a class="btn full" id="linkPrompt" href="prompt:피크테이블 주방·홀 통합 도면에서 현재 배치와 견적을 저장하고 싶어요">
-          <svg class="glyph" aria-hidden="true" width="18" height="18"><use href="#glyph-mail"></use></svg>저장 · 상담 요청
-        </a>
       </div>
     </div>
   </section>
